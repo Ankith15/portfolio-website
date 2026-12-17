@@ -151,7 +151,7 @@ export default function Photo3DCard() {
 
           void main() {
             // Preserve character aspect ratio and anchor neatly at the bottom edge
-            float widthScale = 0.96;
+            float widthScale = 1.02;
             float targetHeight = widthScale * (uCanvasAspect / uImageAspect);
 
             vec2 imgUv;
@@ -241,7 +241,7 @@ export default function Photo3DCard() {
         onPointerMove={handlePointerMove}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
-        className="relative w-full h-[430px] sm:h-[470px] flex items-center justify-center cursor-grab active:cursor-grabbing"
+        className="relative w-full h-[360px] sm:h-[410px] flex items-center justify-center cursor-grab active:cursor-grabbing"
         style={{ perspective: 1200 }}
       >
         {/* Dynamic 3D Floor Shadow */}
@@ -252,7 +252,7 @@ export default function Photo3DCard() {
             transformStyle: 'preserve-3d',
             transform: 'rotateX(72deg) translateZ(-45px)',
           }}
-          className="absolute bottom-6 w-[290px] sm:w-[330px] h-[68px] rounded-full bg-[#091810]/70 blur-xl pointer-events-none"
+          className="absolute bottom-4 w-[290px] sm:w-[340px] h-[64px] rounded-full bg-[#091810]/70 blur-xl pointer-events-none"
         />
 
         {/* 3D Model Card */}
@@ -279,7 +279,7 @@ export default function Photo3DCard() {
           }}
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.97 }}
-          className="relative w-[310px] sm:w-[355px] h-[380px] sm:h-[420px] rounded-3xl will-change-transform"
+          className="relative w-[315px] sm:w-[385px] h-[305px] sm:h-[365px] rounded-3xl will-change-transform"
         >
           {/* Deep back edge plate (Layer -14px) */}
           <div
