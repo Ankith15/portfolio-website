@@ -8,7 +8,8 @@ Every `/api/chat` query is logged into the D1 `llm_logs` table for live
 LLM evaluation and telemetry tracking.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import re
 import time
@@ -66,6 +67,31 @@ def _estimate_tokens(text: str) -> int:
     if not text:
         return 0
     return max(1, len(text) // 4)
+
+
+def _normalize_cache_query(text: str) -> str:
+    cleaned = " ".join((text or "").strip().lower().split())
+    return cleaned.rstrip("?!.,;:")
+
+
+def _cache_key_for(normalized_query: str) -> str:
+    return hashlib.sha256(normalized_query.encode("utf-8")).hexdigest()[:40]
+
+
+FOLLOWUP_WORDS = {
+    "it", "that", "this", "those", "these", "them", "more", "else",
+    "above", "previous", "elaborate", "explain", "continue", "same", "why",
+}
+
+
+def _is_standalone_cacheable(norm_query: str, clean_history: List[Any]) -> bool:
+    if not norm_query:
+        return False
+    has_user_turn = any(isinstance(h, dict) and h.get("role") == "user" for h in clean_history)
+    if not has_user_turn:
+        return True
+    words = set(re.findall(r"[a-z0-9]+", norm_query))
+    return len(words) >= 4 and not (words & FOLLOWUP_WORDS)
 
 
 def _d1_param(val: Any) -> Any:
@@ -518,8 +544,10 @@ class Default(WorkerEntrypoint):
                       COALESCE(SUM(total_tokens), 0) AS total_tokens,
                       COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
                       COALESCE(SUM(output_tokens), 0) AS total_output_tokens,
+                      COALESCE(SUM(tokens_saved), 0) AS total_tokens_saved,
                       COALESCE(ROUND(AVG(latency_ms)), 0) AS avg_latency_ms,
                       COALESCE(SUM(CASE WHEN provider = 'cohere' THEN 1 ELSE 0 END), 0) AS cohere_queries,
+                      COALESCE(SUM(CASE WHEN provider = 'cache' THEN 1 ELSE 0 END), 0) AS cache_hits,
                       COALESCE(SUM(CASE WHEN provider = 'workers_ai' THEN 1 ELSE 0 END), 0) AS workers_ai_queries,
                       COALESCE(SUM(CASE WHEN provider = 'grounded_retrieval' THEN 1 ELSE 0 END), 0) AS retrieval_fallback_queries,
                       COALESCE(SUM(CASE WHEN feedback = 'up' THEN 1 ELSE 0 END), 0) AS thumbs_up_count,
@@ -531,12 +559,16 @@ class Default(WorkerEntrypoint):
                 ) or {}
                 total_q = int(agg.get("total_queries") or 0)
                 cohere_q = int(agg.get("cohere_queries") or 0)
-                primary_rate = round((cohere_q / total_q) * 100, 1) if total_q > 0 else 0.0
+                cache_q = int(agg.get("cache_hits") or 0)
+                non_cache_q = total_q - cache_q
+                primary_rate = round((cohere_q / non_cache_q) * 100, 1) if non_cache_q > 0 else (100.0 if cache_q > 0 else 0.0)
+                cache_hit_rate = round((cache_q / total_q) * 100, 1) if total_q > 0 else 0.0
 
                 logs = await _d1_all(
                     db,
                     "SELECT id, query, reply_preview, provider, model, status, latency_ms, total_latency_ms, "
-                    "input_tokens, output_tokens, total_tokens, data_source, fallback_reason, "
+                    "input_tokens, output_tokens, total_tokens, COALESCE(tokens_saved, 0) AS tokens_saved, "
+                    "cache_key, data_source, fallback_reason, "
                     "feedback, feedback_at, COALESCE(resolution_status, 'open') AS resolution_status, resolved_at, "
                     "created_at "
                     "FROM llm_logs ORDER BY created_at DESC LIMIT ?",
@@ -548,8 +580,11 @@ class Default(WorkerEntrypoint):
                         "total_tokens": int(agg.get("total_tokens") or 0),
                         "total_input_tokens": int(agg.get("total_input_tokens") or 0),
                         "total_output_tokens": int(agg.get("total_output_tokens") or 0),
+                        "total_tokens_saved": int(agg.get("total_tokens_saved") or 0),
                         "avg_latency_ms": int(agg.get("avg_latency_ms") or 0),
                         "cohere_queries": cohere_q,
+                        "cache_hits": cache_q,
+                        "cache_hit_rate_pct": cache_hit_rate,
                         "workers_ai_queries": int(agg.get("workers_ai_queries") or 0),
                         "retrieval_fallback_queries": int(agg.get("retrieval_fallback_queries") or 0),
                         "primary_rate_pct": primary_rate,
@@ -572,7 +607,9 @@ class Default(WorkerEntrypoint):
                 if feedback_val not in ("up", "down", None):
                     return _json_response({"detail": "Field 'feedback' must be 'up', 'down', or null"}, status=422)
 
-                existing = await _d1_first(db, "SELECT id FROM llm_logs WHERE id = ?", log_id)
+                existing = await _d1_first(
+                    db, "SELECT id, query, cache_key FROM llm_logs WHERE id = ?", log_id
+                )
                 if not existing:
                     return _json_response({"detail": f"LLM log '{log_id}' not found"}, status=404)
 
@@ -588,6 +625,18 @@ class Default(WorkerEntrypoint):
                     None,
                     log_id,
                 )
+                # Evict disliked query from cache so repeat visitors get a fresh generation.
+                if feedback_val == "down":
+                    evict_key = existing.get("cache_key")
+                    if not evict_key and existing.get("query"):
+                        nq = _normalize_cache_query(existing["query"])
+                        if nq:
+                            evict_key = _cache_key_for(nq)
+                    if evict_key:
+                        try:
+                            await _d1_run(db, "DELETE FROM chat_cache WHERE cache_key = ?", evict_key)
+                        except Exception as cache_exc:
+                            print("Failed to evict chat_cache:", repr(cache_exc))
                 return _json_response({
                     "ok": True,
                     "id": log_id,
@@ -648,102 +697,172 @@ class Default(WorkerEntrypoint):
 
                 message = str(body["message"]).strip()[:2000]
                 history = body.get("history") or []
+                clean_history = [
+                    item for item in history[-6:] if isinstance(item, dict) and item.get("content")
+                ]
 
-                about_rows = await _d1_all(db, "SELECT * FROM about LIMIT 1")
-                exp_rows = await _d1_all(db, "SELECT * FROM experience ORDER BY sort_order ASC")
-                proj_rows = await _d1_all(db, "SELECT * FROM projects WHERE status = 1 ORDER BY sort_order ASC")
-                free_rows = await _d1_all(db, "SELECT * FROM websites WHERE status = 1")
-                blog_rows = await _d1_all(db, "SELECT * FROM blogs WHERE status = 1 ORDER BY sort_order ASC")
+                norm_query = _normalize_cache_query(message)
+                is_cache_eligible = _is_standalone_cacheable(norm_query, clean_history)
+                query_cache_key = _cache_key_for(norm_query) if norm_query else None
+                now_utc = datetime.now(timezone.utc)
+                now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-                data = {
-                    "about": _deserialize_about(about_rows[0]) if about_rows else {},
-                    "experiences": [_deserialize_experience(r) for r in exp_rows],
-                    "projects": [_deserialize_project(r) for r in proj_rows],
-                    "freelance": [_deserialize_freelance(r) for r in free_rows],
-                    "blogs": [_deserialize_blog(r) for r in blog_rows],
-                }
-
-                context = _format_context(data)
-                system_prompt = (
-                    "You are Ankith R Bhandary's friendly, concise AI portfolio assistant embedded on his portfolio website. "
-                    "Answer strictly using the verified portfolio data below from his Cloudflare D1 database. "
-                    "Keep answers warm, clear, and concise (2-5 sentences or crisp bullet points). "
-                    "If a visitor asks for a 'secret', share an impressive real highlight from his experience or projects. "
-                    "If asked about something not in the portfolio data, politely note that and share his email/LinkedIn.\n\n"
-                    f"PORTFOLIO DATA:\n{context}"
-                )
-                messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
-                for item in history[-6:]:
-                    if isinstance(item, dict) and item.get("content"):
-                        role = "assistant" if item.get("role") == "assistant" else "user"
-                        messages.append({"role": role, "content": str(item["content"])})
-                messages.append({"role": "user", "content": message})
-
-                prompt_text = "\n".join(m["content"] for m in messages)
                 reply: Optional[str] = None
                 provider = "grounded_retrieval"
                 model = "d1-grounded-retriever"
                 eval_status = "backup_retrieval"
                 in_tokens = 0
                 out_tokens = 0
+                tokens_saved = 0
+                cache_hit = False
                 fallback_reasons: List[str] = []
+                llm_latency_ms = 0
 
-                llm_start = time.perf_counter()
-
-                # Tier 1: Cohere Primary LLM
-                cohere_key = getattr(self.env, "COHERE_API_KEY", None)
-                if cohere_key:
+                # Tier 0: Exact Normalized Query Cache (D1) for standalone repeat questions
+                if is_cache_eligible and query_cache_key:
                     try:
-                        reply, in_tokens, out_tokens = await _call_cohere(str(cohere_key).strip(), messages)
-                        provider = "cohere"
-                        model = COHERE_MODEL
-                        eval_status = "primary"
-                    except Exception as cohere_exc:
-                        fallback_reasons.append(f"cohere: {cohere_exc}")
-                else:
-                    fallback_reasons.append("cohere: COHERE_API_KEY not configured")
+                        cached_row = await _d1_first(
+                            db,
+                            "SELECT * FROM chat_cache WHERE cache_key = ? AND expires_at > ?",
+                            query_cache_key,
+                            now_iso,
+                        )
+                        if cached_row and cached_row.get("reply"):
+                            reply = str(cached_row["reply"])
+                            src_model = str(cached_row.get("source_model") or COHERE_MODEL)
+                            provider = "cache"
+                            model = f"cache/{src_model}"
+                            eval_status = "cache_hit"
+                            in_tokens = 0
+                            out_tokens = 0
+                            tokens_saved = int(cached_row.get("saved_input_tokens") or 0) + int(
+                                cached_row.get("saved_output_tokens") or 0
+                            )
+                            cache_hit = True
+                            llm_latency_ms = max(1, int((time.perf_counter() - req_start) * 1000))
+                            await _d1_run(
+                                db,
+                                "UPDATE chat_cache SET hit_count = hit_count + 1 WHERE cache_key = ?",
+                                query_cache_key,
+                            )
+                    except Exception as cache_read_exc:
+                        print("Failed to read chat_cache:", repr(cache_read_exc))
 
-                # Tier 2: Cloudflare Workers AI Backup
-                if not reply:
-                    ai_binding = getattr(self.env, "AI", None)
-                    if ai_binding is not None:
+                if not cache_hit:
+                    about_rows = await _d1_all(db, "SELECT * FROM about LIMIT 1")
+                    exp_rows = await _d1_all(db, "SELECT * FROM experience ORDER BY sort_order ASC")
+                    proj_rows = await _d1_all(db, "SELECT * FROM projects WHERE status = 1 ORDER BY sort_order ASC")
+                    free_rows = await _d1_all(db, "SELECT * FROM websites WHERE status = 1")
+                    blog_rows = await _d1_all(db, "SELECT * FROM blogs WHERE status = 1 ORDER BY sort_order ASC")
+
+                    data = {
+                        "about": _deserialize_about(about_rows[0]) if about_rows else {},
+                        "experiences": [_deserialize_experience(r) for r in exp_rows],
+                        "projects": [_deserialize_project(r) for r in proj_rows],
+                        "freelance": [_deserialize_freelance(r) for r in free_rows],
+                        "blogs": [_deserialize_blog(r) for r in blog_rows],
+                    }
+
+                    context = _format_context(data)
+                    system_prompt = (
+                        "You are Ankith R Bhandary's friendly, concise AI portfolio assistant embedded on his portfolio website. "
+                        "Answer strictly using the verified portfolio data below from his Cloudflare D1 database. "
+                        "Keep answers warm, clear, and concise (2-5 sentences or crisp bullet points). "
+                        "If a visitor asks for a 'secret', share an impressive real highlight from his experience or projects. "
+                        "If asked about something not in the portfolio data, politely note that and share his email/LinkedIn.\n\n"
+                        f"PORTFOLIO DATA:\n{context}"
+                    )
+                    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+                    for item in clean_history:
+                        role = "assistant" if item.get("role") == "assistant" else "user"
+                        messages.append({"role": role, "content": str(item["content"])})
+                    messages.append({"role": "user", "content": message})
+
+                    prompt_text = "\n".join(m["content"] for m in messages)
+                    llm_start = time.perf_counter()
+
+                    # Tier 1: Cohere Primary LLM
+                    cohere_key = getattr(self.env, "COHERE_API_KEY", None)
+                    if cohere_key:
                         try:
-                            reply, in_tokens, out_tokens = await _call_workers_ai(ai_binding, messages, prompt_text)
-                            provider = "workers_ai"
-                            model = WORKERS_AI_MODEL
-                            eval_status = "backup_llm"
-                        except Exception as ai_exc:
-                            fallback_reasons.append(f"workers_ai: {ai_exc}")
+                            reply, in_tokens, out_tokens = await _call_cohere(str(cohere_key).strip(), messages)
+                            provider = "cohere"
+                            model = COHERE_MODEL
+                            eval_status = "primary"
+                        except Exception as cohere_exc:
+                            fallback_reasons.append(f"cohere: {cohere_exc}")
                     else:
-                        fallback_reasons.append("workers_ai: AI binding unavailable")
+                        fallback_reasons.append("cohere: COHERE_API_KEY not configured")
 
-                # Tier 3: Deterministic D1 Grounded Retrieval Fallback
-                if not reply:
-                    reply = _grounded_fallback_reply(message, data)
-                    provider = "grounded_retrieval"
-                    model = "d1-grounded-retriever"
-                    eval_status = "backup_retrieval"
-                    in_tokens = _estimate_tokens(message)
-                    out_tokens = _estimate_tokens(reply)
+                    # Tier 2: Cloudflare Workers AI Backup
+                    if not reply:
+                        ai_binding = getattr(self.env, "AI", None)
+                        if ai_binding is not None:
+                            try:
+                                reply, in_tokens, out_tokens = await _call_workers_ai(ai_binding, messages, prompt_text)
+                                provider = "workers_ai"
+                                model = WORKERS_AI_MODEL
+                                eval_status = "backup_llm"
+                            except Exception as ai_exc:
+                                fallback_reasons.append(f"workers_ai: {ai_exc}")
+                        else:
+                            fallback_reasons.append("workers_ai: AI binding unavailable")
 
-                llm_latency_ms = max(1, int((time.perf_counter() - llm_start) * 1000))
+                    # Tier 3: Deterministic D1 Grounded Retrieval Fallback
+                    if not reply:
+                        reply = _grounded_fallback_reply(message, data)
+                        provider = "grounded_retrieval"
+                        model = "d1-grounded-retriever"
+                        eval_status = "backup_retrieval"
+                        in_tokens = _estimate_tokens(message)
+                        out_tokens = _estimate_tokens(reply)
+
+                    llm_latency_ms = max(1, int((time.perf_counter() - llm_start) * 1000))
+
+                    # Store primary Cohere reply in query cache (24h TTL)
+                    if is_cache_eligible and query_cache_key and eval_status == "primary" and reply:
+                        try:
+                            expires_at = (now_utc + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                            await _d1_run(
+                                db,
+                                "INSERT INTO chat_cache (cache_key, normalized_query, original_query, reply, "
+                                "source_provider, source_model, saved_input_tokens, saved_output_tokens, hit_count, created_at, expires_at) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) "
+                                "ON CONFLICT(cache_key) DO UPDATE SET reply = excluded.reply, "
+                                "source_provider = excluded.source_provider, source_model = excluded.source_model, "
+                                "saved_input_tokens = excluded.saved_input_tokens, saved_output_tokens = excluded.saved_output_tokens, "
+                                "created_at = excluded.created_at, expires_at = excluded.expires_at",
+                                query_cache_key,
+                                norm_query[:500],
+                                message[:500],
+                                reply,
+                                provider,
+                                model,
+                                in_tokens,
+                                out_tokens,
+                                now_iso,
+                                expires_at,
+                            )
+                        except Exception as cache_write_exc:
+                            print("Failed to populate chat_cache:", repr(cache_write_exc))
+
                 total_latency_ms = max(1, int((time.perf_counter() - req_start) * 1000))
                 total_tokens = in_tokens + out_tokens
 
-                now_utc = datetime.now(timezone.utc)
-                created_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-                timestamp = now_utc.strftime("%I:%M %p").lstrip("0") + " UTC"
-                log_id = f"log-{int(now_utc.timestamp() * 1000)}-{uuid.uuid4().hex[:6]}"
-                fallback_note = "; ".join(fallback_reasons)[:400] if (eval_status != "primary" and fallback_reasons) else None
+                done_utc = datetime.now(timezone.utc)
+                created_at = f"{done_utc.strftime('%Y-%m-%dT%H:%M:%S')}.{done_utc.microsecond // 1000:03d}Z"
+                timestamp = done_utc.strftime("%I:%M %p").lstrip("0") + " UTC"
+                log_id = f"log-{int(done_utc.timestamp() * 1000)}-{uuid.uuid4().hex[:6]}"
+                fallback_note = "; ".join(fallback_reasons)[:400] if (eval_status not in ("primary", "cache_hit") and fallback_reasons) else None
 
-                # Persist telemetry into Cloudflare D1
+                # Persist telemetry into Cloudflare D1 (including cache hits!)
                 try:
                     await _d1_run(
                         db,
                         "INSERT INTO llm_logs (id, query, reply_preview, provider, model, status, latency_ms, "
-                        "total_latency_ms, input_tokens, output_tokens, total_tokens, data_source, fallback_reason, "
-                        "feedback, feedback_at, resolution_status, resolved_at, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "total_latency_ms, input_tokens, output_tokens, total_tokens, tokens_saved, cache_key, "
+                        "data_source, fallback_reason, feedback, feedback_at, resolution_status, resolved_at, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         log_id,
                         message[:500],
                         reply[:400],
@@ -755,6 +874,8 @@ class Default(WorkerEntrypoint):
                         in_tokens,
                         out_tokens,
                         total_tokens,
+                        tokens_saved,
+                        query_cache_key if is_cache_eligible else None,
                         "cloudflare_d1",
                         fallback_note,
                         None,
@@ -781,6 +902,8 @@ class Default(WorkerEntrypoint):
                     "input_tokens": in_tokens,
                     "output_tokens": out_tokens,
                     "total_tokens": total_tokens,
+                    "cache_hit": cache_hit,
+                    "tokens_saved": tokens_saved,
                     "timestamp": timestamp,
                 })
 

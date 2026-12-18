@@ -108,6 +108,8 @@ export default function ChatPanel({
         status: response.status,
         latencyMs: response.latencyMs,
         totalTokens: response.totalTokens,
+        cacheHit: response.cacheHit,
+        tokensSaved: response.tokensSaved,
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
@@ -299,7 +301,9 @@ export default function ChatPanel({
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      msg.status === 'primary'
+                      msg.provider === 'cache'
+                        ? 'bg-cyan-600'
+                        : msg.status === 'primary'
                         ? 'bg-emerald-600'
                         : msg.status === 'backup_llm'
                         ? 'bg-amber-500'
@@ -307,13 +311,19 @@ export default function ChatPanel({
                     }`}
                   />
                   <span>
-                    {msg.provider === 'cohere'
+                    {msg.provider === 'cache'
+                      ? 'Cache Hit'
+                      : msg.provider === 'cohere'
                       ? 'Cohere'
                       : msg.provider === 'workers_ai'
                       ? 'Workers AI'
                       : 'Retrieval'}
                     {msg.latencyMs ? ` • ${msg.latencyMs}ms` : ''}
-                    {msg.totalTokens ? ` • ${msg.totalTokens} tok` : ''}
+                    {msg.provider === 'cache'
+                      ? ` • 0 tok${msg.tokensSaved ? ` (${msg.tokensSaved} saved)` : ''}`
+                      : msg.totalTokens
+                      ? ` • ${msg.totalTokens} tok`
+                      : ''}
                   </span>
                 </button>
               )}
@@ -449,7 +459,7 @@ export default function ChatPanel({
         </form>
         <div className="mt-1.5 text-center">
           <span className="text-[10px] text-[#718778]">
-            Connected to Portfolio AI • Powered by Ankith's Resume Data
+            Connected to Portfolio AI • Live Backend API &amp; Query Cache
           </span>
         </div>
       </footer>

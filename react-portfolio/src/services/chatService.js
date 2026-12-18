@@ -16,7 +16,13 @@ import { API_BASE_URL } from './portfolioApi';
  */
 export async function sendMessageToAssistant(messages = [], newMessage = '') {
   const history = messages
-    .filter((m) => m && (m.sender === 'user' || m.sender === 'assistant') && m.text)
+    .filter(
+      (m) =>
+        m &&
+        m.id !== 'init-1' &&
+        (m.sender === 'user' || m.sender === 'assistant') &&
+        m.text
+    )
     .slice(-8)
     .map((m) => ({
       role: m.sender,
@@ -65,6 +71,8 @@ export async function sendMessageToAssistant(messages = [], newMessage = '') {
     inputTokens: Number(data.input_tokens ?? 0),
     outputTokens: Number(data.output_tokens ?? 0),
     totalTokens: Number(data.total_tokens ?? 0),
+    cacheHit: Boolean(data.cache_hit),
+    tokensSaved: Number(data.tokens_saved ?? 0),
   };
 }
 

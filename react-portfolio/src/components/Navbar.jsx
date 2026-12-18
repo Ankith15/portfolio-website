@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Menu, X, Activity } from 'lucide-react';
 
-export default function Navbar({ name = 'Ankith R Bhandary', onOpenEvalDashboard }) {
+export default function Navbar({ name = '', onOpenEvalDashboard }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (

@@ -20,6 +20,12 @@ import { fetchLlmEvalData, resolveLlmLog } from '../services/portfolioApi';
 import FormattedMessage from './Chatbot/FormattedMessage';
 
 const PROVIDER_META = {
+  cache: {
+    label: 'Query Cache',
+    tier: 'Tier 0 Cache (0 tok)',
+    badgeClass: 'bg-cyan-400/15 text-cyan-200 border-cyan-400/35',
+    dotClass: 'bg-cyan-400',
+  },
   cohere: {
     label: 'Cohere',
     tier: 'Primary LLM',
@@ -117,8 +123,11 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
     total_tokens: 0,
     total_input_tokens: 0,
     total_output_tokens: 0,
+    total_tokens_saved: 0,
     avg_latency_ms: 0,
     cohere_queries: 0,
+    cache_hits: 0,
+    cache_hit_rate_pct: 0,
     workers_ai_queries: 0,
     retrieval_fallback_queries: 0,
     primary_rate_pct: 0,
@@ -150,9 +159,14 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const totalQ = Math.max(1, Number(summary.total_queries || 0));
+  const cacheHits = Number(summary.cache_hits || 0);
+  const tokensSaved = Number(summary.total_tokens_saved || 0);
+  const cachePct = summary.total_queries ? Math.round((cacheHits / totalQ) * 100) : 0;
   const coherePct = summary.total_queries ? Math.round((summary.cohere_queries / totalQ) * 100) : 0;
   const workersAiPct = summary.total_queries ? Math.round((summary.workers_ai_queries / totalQ) * 100) : 0;
-  const retrievalPct = summary.total_queries ? Math.max(0, 100 - coherePct - workersAiPct) : 0;
+  const retrievalPct = summary.total_queries
+    ? Math.max(0, 100 - cachePct - coherePct - workersAiPct)
+    : 0;
 
   const unresolvedCount = Number(summary.unresolved_thumbs_down || 0);
   const totalThumbsDown = Number(summary.thumbs_down_count || 0);
@@ -314,7 +328,7 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                 {formatNumber(summary.total_queries)}
               </p>
               <p className="mt-1 text-[11px] text-[#D5DECE]/75 font-['JetBrains_Mono',monospace]">
-                {formatNumber(summary.cohere_queries)} Cohere • {formatNumber(summary.workers_ai_queries)} Backup
+                {formatNumber(summary.cohere_queries)} Cohere • {formatNumber(cacheHits)} Cache
               </p>
             </div>
 
@@ -327,7 +341,7 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                 {summary.primary_rate_pct ?? 0}%
               </p>
               <p className="mt-1 text-[11px] text-[#D5DECE]/75 font-['JetBrains_Mono',monospace]">
-                Cohere command-a-03-2025
+                {summary.cache_hit_rate_pct ?? 0}% repeat cache hits
               </p>
             </div>
 
@@ -340,20 +354,20 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                 {formatNumber(summary.avg_latency_ms)} ms
               </p>
               <p className="mt-1 text-[11px] text-[#D5DECE]/75 font-['JetBrains_Mono',monospace]">
-                LLM generation time
+                LLM + cache response time
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-[#12301F] border border-white/10">
               <div className="flex items-center justify-between text-xs text-[#A3B899]">
-                <span>Total Tokens</span>
+                <span>Billed / Saved Tokens</span>
                 <Zap className="w-4 h-4 text-[#F2EBDC]" />
               </div>
               <p className="mt-2 text-2xl font-bold font-['JetBrains_Mono',monospace] text-white">
                 {formatNumber(summary.total_tokens)}
               </p>
-              <p className="mt-1 text-[11px] text-[#D5DECE]/75 font-['JetBrains_Mono',monospace]">
-                {formatNumber(summary.total_input_tokens)} in / {formatNumber(summary.total_output_tokens)} out
+              <p className="mt-1 text-[11px] text-cyan-300 font-['JetBrains_Mono',monospace]">
+                {formatNumber(tokensSaved)} tok saved via cache
               </p>
             </div>
 
@@ -384,8 +398,28 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
             </div>
           </div>
 
-          {/* 3-Tier Routing Pipeline */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+          {/* 4-Tier Routing Pipeline (Cache + 3 AI Tiers) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-xl bg-[#12301F]/80 border border-cyan-400/20 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-cyan-400/15 text-cyan-200 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-white">Tier 0: Query Cache</span>
+                  <span className="text-[10px] font-['JetBrains_Mono',monospace] px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-200">
+                    {cachePct}%
+                  </span>
+                </div>
+                <p className="text-[11px] font-['JetBrains_Mono',monospace] text-[#A3B899] truncate mt-0.5">
+                  d1-query-cache • 24h TTL
+                </p>
+                <p className="text-[11px] text-[#D5DECE]/70 mt-1">
+                  {formatNumber(cacheHits)} cache hits • {formatNumber(tokensSaved)} tok saved.
+                </p>
+              </div>
+            </div>
+
             <div className="p-4 rounded-xl bg-[#12301F]/80 border border-white/10 flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
                 <Cpu className="w-4 h-4" />
@@ -453,10 +487,17 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#D5DECE] mb-2">
                 <span className="font-semibold">Traffic Routing Split</span>
                 <span className="font-['JetBrains_Mono',monospace] text-[#A3B899]">
-                  Cohere {summary.cohere_queries} • Workers AI {summary.workers_ai_queries} • Retrieval {summary.retrieval_fallback_queries}
+                  Cache {cacheHits} • Cohere {summary.cohere_queries} • Workers AI {summary.workers_ai_queries} • Retrieval {summary.retrieval_fallback_queries}
                 </span>
               </div>
               <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden flex">
+                {cacheHits > 0 && (
+                  <div
+                    style={{ width: `${(cacheHits / totalQ) * 100}%` }}
+                    className="bg-cyan-400 transition-all duration-300"
+                    title={`Query Cache: ${cacheHits}`}
+                  />
+                )}
                 {summary.cohere_queries > 0 && (
                   <div
                     style={{ width: `${(summary.cohere_queries / totalQ) * 100}%` }}
@@ -500,6 +541,7 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                 },
                 { key: 'resolved_dev', label: `Considered for Dev (${resolvedCount})` },
                 { key: 'thumbs_up', label: `Thumbs Up (${thumbsUpCount})` },
+                { key: 'cache', label: `Cache Hits (${cacheHits})` },
                 { key: 'cohere', label: 'Cohere' },
                 { key: 'workers_ai', label: 'Workers AI' },
                 { key: 'grounded_retrieval', label: 'Retrieval Fallback' },
@@ -600,13 +642,26 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                           <span className="text-white font-semibold">{formatNumber(log.latency_ms)} ms</span>
                         </div>
                         <div className="px-2.5 py-1 rounded-lg bg-[#0D2417] border border-white/10">
-                          <span className="block text-[10px] text-[#A3B899]">Tokens</span>
-                          <span className="text-emerald-300 font-semibold">
-                            {formatNumber(log.total_tokens)}
+                          <span className="block text-[10px] text-[#A3B899]">
+                            {log.provider === 'cache' ? 'Tokens Saved' : 'Tokens'}
                           </span>
-                          <span className="text-[10px] text-[#D5DECE]/65 ml-1">
-                            ({log.input_tokens}+{log.output_tokens})
-                          </span>
+                          {log.provider === 'cache' ? (
+                            <span className="text-cyan-300 font-semibold">
+                              0 tok
+                              <span className="text-[10px] text-cyan-200/80 ml-1">
+                                (saved {formatNumber(log.tokens_saved)})
+                              </span>
+                            </span>
+                          ) : (
+                            <>
+                              <span className="text-emerald-300 font-semibold">
+                                {formatNumber(log.total_tokens)}
+                              </span>
+                              <span className="text-[10px] text-[#D5DECE]/65 ml-1">
+                                ({log.input_tokens}+{log.output_tokens})
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>

@@ -93,9 +93,25 @@ CREATE TABLE IF NOT EXISTS llm_logs (
   feedback_at TEXT,
   resolution_status TEXT DEFAULT 'open',
   resolved_at TEXT,
+  cache_key TEXT,
+  tokens_saved INTEGER DEFAULT 0,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_llm_logs_created_at ON llm_logs(created_at DESC);
+CREATE TABLE IF NOT EXISTS chat_cache (
+  cache_key TEXT PRIMARY KEY,
+  normalized_query TEXT NOT NULL,
+  original_query TEXT NOT NULL,
+  reply TEXT NOT NULL,
+  source_provider TEXT NOT NULL,
+  source_model TEXT NOT NULL,
+  saved_input_tokens INTEGER DEFAULT 0,
+  saved_output_tokens INTEGER DEFAULT 0,
+  hit_count INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_cache_expires ON chat_cache(expires_at);
 
 INSERT INTO about (id, name, role, detail, short_detail, email, phone, github_url, linkedin_url, portfolio_url, permanent_address, current_address, permanent_address_link, current_address_link, skills_json, education_json) VALUES ('about-1', 'Ankith R Bhandary', 'AI Engineer', 'AI Engineer with 1.5+ years of production experience designing agentic AI systems, scalable FastAPI backend architectures, and enterprise data platforms for industrial asset and energy management. Specializes in autonomous Text-to-SQL copilots, multi-node LangGraph state machines, semantic caching with Redis Vector Search, and end-to-end database design with PostgreSQL. Delivers containerized microservices to Azure via CI/CD pipelines with strict multi-tenant RBAC enforcement.', 'I''m an AI Engineer at Zerogram with 1.5+ years of production experience designing agentic AI systems, scalable FastAPI backend architectures, and enterprise data platforms for industrial asset and energy management.', 'ankith15bhandary@gmail.com', '7619121233', 'https://github.com/Ankith15', 'http://www.linkedin.com/in/ankith-bhandary-642918240', 'https://ankith15.github.io/Portfolio_website/', 'Mangalore, Karnataka, India', 'Bangalore / Udupi, India', NULL, NULL, '{"Programming Languages": ["Python", "SQL", "R"], "Generative AI & Agents": ["LangGraph", "LangChain", "Multi-Agent Systems", "LLM APIs", "Hugging Face", "FAISS", "Pinecone"], "Machine Learning & Data": ["PyTorch", "TensorFlow", "Scikit-learn", "Pandas", "NumPy", "OpenCV", "XGBoost"], "Backend & Web Development": ["FastAPI", "Flask", "Streamlit", "SQLAlchemy", "Pydantic", "Redis (Caching)"], "Databases": ["PostgreSQL", "MongoDB Atlas", "MySQL"], "Cloud & DevOps": ["Azure (App Service, ACR, Pipelines CI/CD, Repos)", "Docker", "Cloudflare", "Git"], "Business Intelligence": ["Power BI", "Excel", "Tableau"]}', '[{"degree": "MSc Data Science", "institution": "Jain University", "location": "Bangalore, India", "period": "2022 – 2024"}, {"degree": "BSc (Economics, Statistics & Mathematics)", "institution": "St Aloysius College Mangalore", "location": "Mangalore, Karnataka", "period": "2019 – 2022"}]');
 INSERT INTO experience (id, company_name, role, start_date, end_date, is_working, mode, sort_order, short_description, projects_json) VALUES ('exp-1', 'Bosch India Limited', 'Data Analyst Intern', 'Dec 2023', 'Feb 2024', 0, 'Onsite', 1, 'Performed EDA, preprocessing, and ML model development for a Feed Pump project achieving 98% accuracy, and built Power BI dashboards for Calibration VT Analysis and assembly-station pump production tracking.', '[{"name": "Feed Pump Fault Detection", "area": "Machine Learning and Predictive Analytics", "major_tools": ["Python", "Scikit-learn", "NumPy", "Pandas"], "all_tools": ["Python", "NumPy", "Pandas", "Seaborn", "Matplotlib", "Scikit-learn"], "short_description": "Built an ML model with 98% accuracy predicting final-stage Feed Pump outcomes.", "description": ["Utilized Python (NumPy, Pandas, Seaborn, Matplotlib) for exploratory data analysis (EDA).", "Built a machine learning model with 98% accuracy to predict final-stage outcomes, optimizing the production process."], "contributors": {}, "status": true, "link": null}, {"name": "Calibration VT Analysis Dashboard", "area": "Manufacturing Analytics & BI", "major_tools": ["Power BI", "Excel"], "all_tools": ["Power BI", "Excel", "Python"], "short_description": "Developed a Power BI dashboard to analyze and improve calibration efficiency in Fuel Injection Pump testing.", "description": ["Performed data preprocessing and developed a Power BI dashboard to analyze and improve calibration efficiency in Fuel Injection Pump testing."], "contributors": {}, "status": true, "link": null}, {"name": "Pump Production Tracking Dashboard", "area": "Manufacturing Analytics & BI", "major_tools": ["Power BI", "Excel"], "all_tools": ["Power BI", "Excel"], "short_description": "Power BI station tracking dashboard across 7–8 assembly stations using barcodes and rework status indicators.", "description": ["Tracked individual pump production across 7–8 assembly stations using serial numbers and barcodes with conditional status indicators."], "contributors": {}, "status": true, "link": null}]');

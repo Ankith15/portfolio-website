@@ -1,93 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Sparkles, Briefcase, User, ArrowUpRight } from 'lucide-react';
 import { fetchProjectsData } from '../services/portfolioApi';
-
-const DEFAULT_PROFESSIONAL_PROJECTS = [
-  {
-    id: 'prof-1',
-    title: 'Agentic AI Assistant (LangGraph & Azure)',
-    company: 'Zerogram',
-    category: 'Agentic AI & LLMs',
-    description:
-      'Built an agentic multi-tool AI assistant using LangGraph to enable natural language querying across enterprise databases, cutting ad-hoc reporting turnaround by 80%; containerized with Docker and deployed to Azure App Service.',
-    tags: ['LangGraph', 'FastAPI', 'Docker', 'Azure App Service', 'Azure Pipelines'],
-    metrics: '80% faster ad-hoc reporting',
-  },
-  {
-    id: 'prof-2',
-    title: 'Asset & Energy Management Backend',
-    company: 'Zerogram',
-    category: 'Backend Architecture',
-    description:
-      'Asynchronous REST microservices for 1,500+ assets and real-time smart meter feeds with Redis caching, PostgreSQL time-series data management, bulk ingestion pipelines, and hierarchical multi-tenant RBAC.',
-    tags: ['FastAPI', 'PostgreSQL', 'Redis', 'Docker', 'Azure CI/CD'],
-    metrics: '1,500+ assets • Sub-second latency',
-  },
-  {
-    id: 'prof-3',
-    title: 'PWA for Asset Audit',
-    company: 'Zerogram',
-    category: 'Full-Stack & Multimodal AI',
-    description:
-      'Led a team of 3 to design and build a Progressive Web Application for asset audits with AI-based image feature extraction and voice-to-text capture.',
-    tags: ['FastAPI', 'PWA', 'Image Extraction', 'Voice-to-Text'],
-    metrics: 'Led team of 3',
-  },
-  {
-    id: 'prof-4',
-    title: 'Customer Churn Prediction',
-    company: 'Zerogram',
-    category: 'Machine Learning',
-    description:
-      'Developed customer churn prediction models with EDA, feature engineering, and model optimization evaluated on Precision, Recall, F1-score, and ROC-AUC.',
-    tags: ['Python', 'Scikit-learn', 'XGBoost', 'EDA'],
-    metrics: 'Precision, Recall, F1 & ROC-AUC',
-  },
-  {
-    id: 'prof-5',
-    title: 'CPG Sales Forecast System',
-    company: 'Coresight Research',
-    category: 'Predictive Analytics',
-    description:
-      'Automated CPG sales forecast system comparing model-predicted vs actual weekly sales across 85 segments with accuracy tracking, YoY growth, and Tableau dashboards.',
-    tags: ['Python', 'Tableau', 'Time-Series', 'YoY Analysis'],
-    metrics: '85 CPG segments covered',
-  },
-  {
-    id: 'prof-6',
-    title: 'Feed Pump ML & Calibration Analysis',
-    company: 'Bosch India Limited',
-    category: 'Industrial ML & BI',
-    description:
-      'Built an ML model with 98% accuracy for Feed Pump final-stage outcomes and created a Power BI dashboard for Calibration VT Analysis in Fuel Injection Pump testing.',
-    tags: ['Python', 'NumPy', 'Pandas', 'Power BI', 'Seaborn'],
-    metrics: '98% Model Accuracy',
-  },
-];
-
-const DEFAULT_PERSONAL_PROJECTS = [
-  {
-    id: 'pers-1',
-    title: 'AI Powered Travel Agent (Using Agentic AI)',
-    category: 'Agentic AI & LLMs',
-    description:
-      'AI-powered travel planner providing real-time bus, train, flight, and hotel details across India using modular LangChain agents, Selenium scraping, Groq, and Cohere.',
-    tags: ['LangChain', 'Streamlit', 'Selenium', 'Groq API', 'Cohere API'],
-    metrics: 'Live Bus, Train, Flight & Hotel Agents',
-    link: 'https://github.com/AbhayBisht0801/Travel-agent',
-  },
-  {
-    id: 'pers-2',
-    title: 'Rice Blast Disease Detection System',
-    category: 'Computer Vision & Deep Learning',
-    description:
-      'Rice plant disease classification using transfer learning with DenseNet121 in TensorFlow/Keras, OpenCV preprocessing, MLflow experiment tracking, and Streamlit real-time inference.',
-    tags: ['TensorFlow', 'Keras', 'DenseNet121', 'OpenCV', 'Streamlit', 'MLflow'],
-    metrics: 'DenseNet121 + MLflow Tracking',
-    link: 'https://github.com/Ankith15/Rice_leaf_disease',
-  },
-];
 
 function mapApiProject(item) {
   return {
@@ -109,22 +23,40 @@ export default function ProjectsSection() {
   const [activeTab, setActiveTab] = useState('professional'); // 'professional' | 'personal'
   const [activeIndex, setActiveIndex] = useState(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
-  const [professionalProjects, setProfessionalProjects] = useState(DEFAULT_PROFESSIONAL_PROJECTS);
-  const [personalProjects, setPersonalProjects] = useState(DEFAULT_PERSONAL_PROJECTS);
+  const [professionalProjects, setProfessionalProjects] = useState([]);
+  const [personalProjects, setPersonalProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadProjects = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchProjectsData();
+      const mapped = Array.isArray(data) ? data.map(mapApiProject) : [];
+      setProfessionalProjects(mapped.filter((p) => p.bucket === 'professional'));
+      setPersonalProjects(mapped.filter((p) => p.bucket === 'personal'));
+    } catch (err) {
+      setError(err?.message || 'Unable to load projects from Backend API.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     fetchProjectsData()
       .then((data) => {
-        if (!active || !Array.isArray(data) || data.length === 0) return;
-        const mapped = data.map(mapApiProject);
-        const prof = mapped.filter((p) => p.bucket === 'professional');
-        const pers = mapped.filter((p) => p.bucket === 'personal');
-        if (prof.length > 0) setProfessionalProjects(prof);
-        if (pers.length > 0) setPersonalProjects(pers);
+        if (!active) return;
+        const mapped = Array.isArray(data) ? data.map(mapApiProject) : [];
+        setProfessionalProjects(mapped.filter((p) => p.bucket === 'professional'));
+        setPersonalProjects(mapped.filter((p) => p.bucket === 'personal'));
+        setLoading(false);
       })
       .catch((err) => {
-        console.warn('Projects API offline or failed, using default data:', err);
+        if (!active) return;
+        setError(err?.message || 'Unable to load projects from Backend API.');
+        setLoading(false);
       });
     return () => {
       active = false;
@@ -203,13 +135,34 @@ export default function ProjectsSection() {
         </div>
 
         {/* 3D Revolving Circular Carousel Stage */}
-        <div
-          onMouseEnter={() => setIsAutoPlaying(false)}
-          onMouseLeave={() => setIsAutoPlaying(true)}
-          className="relative w-full max-w-4xl h-[440px] sm:h-[470px] flex items-center justify-center"
-          style={{ perspective: 1200 }}
-        >
-          {projects.map((project, index) => {
+        {loading && total === 0 ? (
+          <div className="w-full max-w-4xl h-[440px] sm:h-[470px] flex items-center justify-center" aria-label="Loading projects from backend API">
+            <div className="w-[320px] sm:w-[370px] h-[390px] sm:h-[420px] rounded-3xl bg-white/10 border border-white/15 animate-pulse" />
+          </div>
+        ) : error && total === 0 ? (
+          <div className="w-full max-w-lg p-6 rounded-2xl bg-red-500/10 border border-red-400/30 text-center my-10">
+            <p className="text-sm font-semibold text-white">Unable to load projects from Backend API.</p>
+            <p className="text-xs text-red-200/80 mt-1">{error}</p>
+            <button
+              type="button"
+              onClick={loadProjects}
+              className="mt-4 px-4 py-1.5 rounded-full bg-[#F2EBDC] text-[#12301F] text-xs font-bold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : total === 0 ? (
+          <div className="w-full max-w-lg p-6 rounded-2xl bg-white/5 border border-white/10 text-center my-10 text-sm text-[#D5DECE]">
+            No projects returned for this category yet.
+          </div>
+        ) : (
+          <div
+            onMouseEnter={() => setIsAutoPlaying(false)}
+            onMouseLeave={() => setIsAutoPlaying(true)}
+            className="relative w-full max-w-4xl h-[440px] sm:h-[470px] flex items-center justify-center"
+            style={{ perspective: 1200 }}
+          >
+            {projects.map((project, index) => {
             const pos = getCardPosition(index);
             const isActive = pos === 0;
 
@@ -340,45 +293,50 @@ export default function ProjectsSection() {
               </motion.div>
             );
           })}
-        </div>
+          </div>
+        )}
 
         {/* Carousel Navigation Arrows & Pagination Dots */}
-        <div className="flex items-center gap-6 mt-6 sm:mt-8">
-          <button
-            onClick={handlePrev}
-            aria-label="Previous project"
-            className="w-10 h-10 rounded-full bg-[#0D2417] hover:bg-[#1C462C] border border-white/15 flex items-center justify-center text-white transition-all hover:scale-110 active:scale-95 shadow-md"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-
-          <div className="flex items-center gap-2">
-            {projects.map((_, idx) => (
+        {total > 0 && (
+          <>
+            <div className="flex items-center gap-6 mt-6 sm:mt-8">
               <button
-                key={idx}
-                onClick={() => setActiveIndex(idx)}
-                aria-label={`Go to project ${idx + 1}`}
-                className={`transition-all duration-300 rounded-full ${
-                  idx === safeActiveIndex
-                    ? 'w-7 h-2 bg-[#4ADE80]'
-                    : 'w-2 h-2 bg-white/25 hover:bg-white/50'
-                }`}
-              />
-            ))}
-          </div>
+                onClick={handlePrev}
+                aria-label="Previous project"
+                className="w-10 h-10 rounded-full bg-[#0D2417] hover:bg-[#1C462C] border border-white/15 flex items-center justify-center text-white transition-all hover:scale-110 active:scale-95 shadow-md"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
 
-          <button
-            onClick={handleNext}
-            aria-label="Next project"
-            className="w-10 h-10 rounded-full bg-[#0D2417] hover:bg-[#1C462C] border border-white/15 flex items-center justify-center text-white transition-all hover:scale-110 active:scale-95 shadow-md"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
+              <div className="flex items-center gap-2">
+                {projects.map((_, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setActiveIndex(idx)}
+                    aria-label={`Go to project ${idx + 1}`}
+                    className={`transition-all duration-300 rounded-full ${
+                      idx === safeActiveIndex
+                        ? 'w-7 h-2 bg-[#4ADE80]'
+                        : 'w-2 h-2 bg-white/25 hover:bg-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
 
-        <p className="text-xs text-[#A3B899] mt-3 select-none">
-          Click any card or arrows to rotate in 3D • Auto-revolving
-        </p>
+              <button
+                onClick={handleNext}
+                aria-label="Next project"
+                className="w-10 h-10 rounded-full bg-[#0D2417] hover:bg-[#1C462C] border border-white/15 flex items-center justify-center text-white transition-all hover:scale-110 active:scale-95 shadow-md"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#A3B899] mt-3 select-none">
+              Click any card or arrows to rotate in 3D • Auto-revolving
+            </p>
+          </>
+        )}
       </div>
     </section>
   );

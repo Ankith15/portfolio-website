@@ -131,9 +131,25 @@ def generate_sql() -> str:
   feedback_at TEXT,
   resolution_status TEXT DEFAULT 'open',
   resolved_at TEXT,
+  cache_key TEXT,
+  tokens_saved INTEGER DEFAULT 0,
   created_at TEXT NOT NULL
 );""",
         "CREATE INDEX IF NOT EXISTS idx_llm_logs_created_at ON llm_logs(created_at DESC);",
+        """CREATE TABLE IF NOT EXISTS chat_cache (
+  cache_key TEXT PRIMARY KEY,
+  normalized_query TEXT NOT NULL,
+  original_query TEXT NOT NULL,
+  reply TEXT NOT NULL,
+  source_provider TEXT NOT NULL,
+  source_model TEXT NOT NULL,
+  saved_input_tokens INTEGER DEFAULT 0,
+  saved_output_tokens INTEGER DEFAULT 0,
+  hit_count INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);""",
+        "CREATE INDEX IF NOT EXISTS idx_chat_cache_expires ON chat_cache(expires_at);",
         "",
         (
             "INSERT INTO about (id, name, role, detail, short_detail, email, phone, github_url, "

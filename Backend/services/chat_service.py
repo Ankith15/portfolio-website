@@ -8,12 +8,13 @@ and records every invocation's latency, tokens, and routing status in MongoDB `l
 """
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -507,6 +508,31 @@ async def _record_llm_log(entry: Dict[str, Any]) -> None:
         logger.warning("Failed to persist llm_logs to MongoDB: %s", exc)
 
 
+def _normalize_cache_query(text: str) -> str:
+    cleaned = " ".join((text or "").strip().lower().split())
+    return cleaned.rstrip("?!.,;:")
+
+
+def _cache_key_for(normalized_query: str) -> str:
+    return hashlib.sha256(normalized_query.encode("utf-8")).hexdigest()[:40]
+
+
+FOLLOWUP_WORDS = {
+    "it", "that", "this", "those", "these", "them", "more", "else",
+    "above", "previous", "elaborate", "explain", "continue", "same", "why",
+}
+
+
+def _is_standalone_cacheable(norm_query: str, history: List[ChatHistoryItem]) -> bool:
+    if not norm_query:
+        return False
+    has_user_turn = any(h.role == "user" for h in history)
+    if not has_user_turn:
+        return True
+    words = set(re.findall(r"[a-z0-9]+", norm_query))
+    return len(words) >= 4 and not (words & FOLLOWUP_WORDS)
+
+
 async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
     """Return aggregated LLM evaluation metrics and recent query logs from MongoDB."""
     db = get_database()
@@ -517,8 +543,11 @@ async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
                 "total_tokens": 0,
                 "total_input_tokens": 0,
                 "total_output_tokens": 0,
+                "total_tokens_saved": 0,
                 "avg_latency_ms": 0,
                 "cohere_queries": 0,
+                "cache_hits": 0,
+                "cache_hit_rate_pct": 0.0,
                 "workers_ai_queries": 0,
                 "retrieval_fallback_queries": 0,
                 "primary_rate_pct": 0.0,
@@ -536,11 +565,19 @@ async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
     total_input_tokens = sum(int(d.get("input_tokens") or 0) for d in all_docs)
     total_output_tokens = sum(int(d.get("output_tokens") or 0) for d in all_docs)
     total_tokens = sum(int(d.get("total_tokens") or 0) for d in all_docs)
+    total_tokens_saved = sum(int(d.get("tokens_saved") or 0) for d in all_docs)
     avg_latency_ms = round(sum(int(d.get("latency_ms") or 0) for d in all_docs) / total_queries) if total_queries else 0
     cohere_queries = sum(1 for d in all_docs if d.get("provider") == "cohere")
+    cache_hits = sum(1 for d in all_docs if d.get("provider") == "cache")
     workers_ai_queries = sum(1 for d in all_docs if d.get("provider") == "workers_ai")
     retrieval_fallback_queries = sum(1 for d in all_docs if d.get("provider") == "grounded_retrieval")
-    primary_rate_pct = round((cohere_queries / total_queries) * 100, 1) if total_queries else 0.0
+    non_cache_queries = total_queries - cache_hits
+    primary_rate_pct = (
+        round((cohere_queries / non_cache_queries) * 100, 1)
+        if non_cache_queries > 0
+        else (100.0 if cache_hits > 0 else 0.0)
+    )
+    cache_hit_rate_pct = round((cache_hits / total_queries) * 100, 1) if total_queries else 0.0
     thumbs_up_count = sum(1 for d in all_docs if d.get("feedback") == "up")
     thumbs_down_count = sum(1 for d in all_docs if d.get("feedback") == "down")
     unresolved_thumbs_down = sum(
@@ -567,6 +604,8 @@ async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
             input_tokens=int(d.get("input_tokens") or 0),
             output_tokens=int(d.get("output_tokens") or 0),
             total_tokens=int(d.get("total_tokens") or 0),
+            tokens_saved=int(d.get("tokens_saved") or 0),
+            cache_key=d.get("cache_key"),
             data_source=str(d.get("data_source") or "mongodb"),
             fallback_reason=d.get("fallback_reason"),
             feedback=d.get("feedback"),
@@ -584,8 +623,11 @@ async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
             "total_tokens": total_tokens,
             "total_input_tokens": total_input_tokens,
             "total_output_tokens": total_output_tokens,
+            "total_tokens_saved": total_tokens_saved,
             "avg_latency_ms": avg_latency_ms,
             "cohere_queries": cohere_queries,
+            "cache_hits": cache_hits,
+            "cache_hit_rate_pct": cache_hit_rate_pct,
             "workers_ai_queries": workers_ai_queries,
             "retrieval_fallback_queries": retrieval_fallback_queries,
             "primary_rate_pct": primary_rate_pct,
@@ -624,6 +666,19 @@ async def update_llm_feedback(log_id: str, feedback: Optional[str]) -> LogAction
             }
         },
     )
+    # Evict cached response when a visitor gives thumbs down so next repeat runs live.
+    if feedback == "down":
+        evict_key = existing.get("cache_key")
+        if not evict_key and existing.get("query"):
+            nq = _normalize_cache_query(existing["query"])
+            if nq:
+                evict_key = _cache_key_for(nq)
+        if evict_key:
+            try:
+                await db["chat_cache"].delete_one({"cache_key": evict_key})
+            except Exception as exc:
+                logger.warning("Failed to evict chat_cache entry: %s", exc)
+
     return LogActionResponse(
         ok=True,
         id=log_id,
@@ -665,47 +720,118 @@ async def resolve_llm_log(log_id: str, resolution_status: str = "resolved") -> L
 
 
 async def generate_chat_reply(message: str, history: List[ChatHistoryItem]) -> ChatResponse:
-    """Load MongoDB portfolio context (or resume fallback when DB offline), run LLM chain, and log telemetry."""
+    """Check MongoDB query cache for standalone repeats, or run LLM chain and log telemetry."""
     req_start = time.perf_counter()
-    portfolio_data, data_source = await load_portfolio_data()
-    context = format_portfolio_context(portfolio_data)
+    norm_query = _normalize_cache_query(message)
+    is_cache_eligible = _is_standalone_cacheable(norm_query, history)
+    query_cache_key = _cache_key_for(norm_query) if norm_query else None
+    now_utc = datetime.now(timezone.utc)
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    llm_start = time.perf_counter()
-    reply, llm_meta = await _generate_with_llm(message, history, context)
-
+    reply: Optional[str] = None
+    provider = "grounded_retrieval"
+    model = "mongodb-grounded-retriever"
+    eval_status = "backup_retrieval"
+    in_tokens = 0
+    out_tokens = 0
+    tokens_saved = 0
+    cache_hit = False
+    data_source = "mongodb"
     fallback_reasons: List[str] = []
-    if reply and isinstance(llm_meta, dict):
-        provider = str(llm_meta.get("provider") or "cohere")
-        model = str(llm_meta.get("model") or "command-a-03-2025")
-        eval_status = str(llm_meta.get("status") or ("primary" if provider == "cohere" else "backup_llm"))
-        in_tokens = int(llm_meta.get("input_tokens") or _estimate_tokens(message))
-        out_tokens = int(llm_meta.get("output_tokens") or _estimate_tokens(reply))
-        fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
-    elif reply and isinstance(llm_meta, str):
-        provider = llm_meta
-        model = llm_meta
-        eval_status = "primary" if llm_meta == "cohere" else "backup_llm"
-        in_tokens = _estimate_tokens(message)
-        out_tokens = _estimate_tokens(reply)
-    else:
-        if isinstance(llm_meta, dict):
-            fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
-        reply = generate_grounded_reply(message, portfolio_data)
-        provider = "grounded_retrieval"
-        model = "mongodb-grounded-retriever"
-        eval_status = "backup_retrieval"
-        in_tokens = _estimate_tokens(message)
-        out_tokens = _estimate_tokens(reply)
+    llm_latency_ms = 0
 
-    llm_latency_ms = max(1, int((time.perf_counter() - llm_start) * 1000))
+    db = get_database()
+    if is_cache_eligible and query_cache_key and db is not None:
+        try:
+            cached = await db["chat_cache"].find_one(
+                {"cache_key": query_cache_key, "expires_at": {"$gt": now_iso}}
+            )
+            if cached and cached.get("reply"):
+                reply = str(cached["reply"])
+                src_model = str(cached.get("source_model") or "command-a-03-2025")
+                provider = "cache"
+                model = f"cache/{src_model}"
+                eval_status = "cache_hit"
+                tokens_saved = int(cached.get("saved_input_tokens") or 0) + int(
+                    cached.get("saved_output_tokens") or 0
+                )
+                cache_hit = True
+                llm_latency_ms = max(1, int((time.perf_counter() - req_start) * 1000))
+                await db["chat_cache"].update_one(
+                    {"cache_key": query_cache_key}, {"$inc": {"hit_count": 1}}
+                )
+        except Exception as exc:
+            logger.warning("Failed to query MongoDB chat_cache: %s", exc)
+
+    if not cache_hit:
+        portfolio_data, data_source = await load_portfolio_data()
+        context = format_portfolio_context(portfolio_data)
+
+        llm_start = time.perf_counter()
+        reply, llm_meta = await _generate_with_llm(message, history, context)
+
+        if reply and isinstance(llm_meta, dict):
+            provider = str(llm_meta.get("provider") or "cohere")
+            model = str(llm_meta.get("model") or "command-a-03-2025")
+            eval_status = str(llm_meta.get("status") or ("primary" if provider == "cohere" else "backup_llm"))
+            in_tokens = int(llm_meta.get("input_tokens") or _estimate_tokens(message))
+            out_tokens = int(llm_meta.get("output_tokens") or _estimate_tokens(reply))
+            fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
+        elif reply and isinstance(llm_meta, str):
+            provider = llm_meta
+            model = llm_meta
+            eval_status = "primary" if llm_meta == "cohere" else "backup_llm"
+            in_tokens = _estimate_tokens(message)
+            out_tokens = _estimate_tokens(reply)
+        else:
+            if isinstance(llm_meta, dict):
+                fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
+            reply = generate_grounded_reply(message, portfolio_data)
+            provider = "grounded_retrieval"
+            model = "mongodb-grounded-retriever"
+            eval_status = "backup_retrieval"
+            in_tokens = _estimate_tokens(message)
+            out_tokens = _estimate_tokens(reply)
+
+        llm_latency_ms = max(1, int((time.perf_counter() - llm_start) * 1000))
+
+        if is_cache_eligible and query_cache_key and eval_status == "primary" and db is not None and reply:
+            try:
+                expires_at = (now_utc + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                await db["chat_cache"].update_one(
+                    {"cache_key": query_cache_key},
+                    {
+                        "$set": {
+                            "cache_key": query_cache_key,
+                            "normalized_query": norm_query[:500],
+                            "original_query": message[:500],
+                            "reply": reply,
+                            "source_provider": provider,
+                            "source_model": model,
+                            "saved_input_tokens": in_tokens,
+                            "saved_output_tokens": out_tokens,
+                            "hit_count": 0,
+                            "created_at": now_iso,
+                            "expires_at": expires_at,
+                        }
+                    },
+                    upsert=True,
+                )
+            except Exception as exc:
+                logger.warning("Failed to upsert MongoDB chat_cache: %s", exc)
+
     total_latency_ms = max(1, int((time.perf_counter() - req_start) * 1000))
     total_tokens = in_tokens + out_tokens
 
-    now_utc = datetime.now(timezone.utc)
-    created_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    done_utc = datetime.now(timezone.utc)
+    created_at = f"{done_utc.strftime('%Y-%m-%dT%H:%M:%S')}.{done_utc.microsecond // 1000:03d}Z"
     timestamp = datetime.now().strftime("%I:%M %p").lstrip("0")
-    fallback_note = "; ".join(fallback_reasons)[:400] if (eval_status != "primary" and fallback_reasons) else None
-    log_id = f"log-{int(now_utc.timestamp() * 1000)}-{uuid.uuid4().hex[:6]}"
+    fallback_note = (
+        "; ".join(fallback_reasons)[:400]
+        if (eval_status not in ("primary", "cache_hit") and fallback_reasons)
+        else None
+    )
+    log_id = f"log-{int(done_utc.timestamp() * 1000)}-{uuid.uuid4().hex[:6]}"
 
     await _record_llm_log({
         "id": log_id,
@@ -719,6 +845,8 @@ async def generate_chat_reply(message: str, history: List[ChatHistoryItem]) -> C
         "input_tokens": in_tokens,
         "output_tokens": out_tokens,
         "total_tokens": total_tokens,
+        "tokens_saved": tokens_saved,
+        "cache_key": query_cache_key if is_cache_eligible else None,
         "data_source": data_source,
         "fallback_reason": fallback_note,
         "feedback": None,
@@ -743,5 +871,7 @@ async def generate_chat_reply(message: str, history: List[ChatHistoryItem]) -> C
         input_tokens=in_tokens,
         output_tokens=out_tokens,
         total_tokens=total_tokens,
+        cache_hit=cache_hit,
+        tokens_saved=tokens_saved,
         timestamp=timestamp,
     )

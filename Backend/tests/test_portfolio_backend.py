@@ -142,24 +142,57 @@ def test_llm_eval_and_cohere_telemetry():
             return self._docs[:length]
 
     class FakeCollection:
+        def __init__(self, store):
+            self._store = store
+
         async def insert_one(self, doc):
-            recorded_logs.append(doc)
+            self._store.append(doc)
 
         def find(self, _filter):
-            return FakeCursor(recorded_logs)
+            return FakeCursor(self._store)
 
         async def find_one(self, query):
-            for doc in recorded_logs:
-                if doc.get("id") == query.get("id"):
+            for doc in self._store:
+                matched = True
+                for k, v in query.items():
+                    if isinstance(v, dict) and "$gt" in v:
+                        if not (str(doc.get(k) or "") > str(v["$gt"])):
+                            matched = False
+                            break
+                    elif doc.get(k) != v:
+                        matched = False
+                        break
+                if matched:
                     return doc
             return None
 
-        async def update_one(self, query, update):
+        async def update_one(self, query, update, upsert=False):
             doc = await self.find_one(query)
-            if doc and "$set" in update:
-                doc.update(update["$set"])
+            if doc is None and upsert:
+                doc = dict(query)
+                self._store.append(doc)
+            if doc is not None:
+                if "$set" in update:
+                    doc.update(update["$set"])
+                if "$inc" in update:
+                    for k, inc_val in update["$inc"].items():
+                        doc[k] = int(doc.get(k) or 0) + inc_val
 
-    fake_db = {"llm_logs": FakeCollection()}
+        async def delete_one(self, query):
+            for idx, doc in enumerate(self._store):
+                if all(doc.get(k) == v for k, v in query.items()):
+                    self._store.pop(idx)
+                    return
+
+    cache_store = []
+    fake_db = {
+        "llm_logs": FakeCollection(recorded_logs),
+        "chat_cache": FakeCollection(cache_store),
+    }
+
+    cohere_mock = AsyncMock(
+        return_value=("Ankith specializes in Generative AI, LangGraph, and FastAPI.", 310, 18, "command-a-03-2025")
+    )
 
     with (
         patch("services.chat_service.get_all_about", new=AsyncMock(return_value=[about_dict])),
@@ -168,10 +201,7 @@ def test_llm_eval_and_cohere_telemetry():
         patch("services.chat_service.get_all_freelance", new=AsyncMock(return_value=freelance_dicts)),
         patch("services.chat_service.get_all_blogs", new=AsyncMock(return_value=blog_dicts)),
         patch("services.chat_service.get_database", return_value=fake_db),
-        patch(
-            "services.chat_service._try_cohere",
-            new=AsyncMock(return_value=("Ankith specializes in Generative AI, LangGraph, and FastAPI.", 310, 18, "command-a-03-2025")),
-        ),
+        patch("services.chat_service._try_cohere", new=cohere_mock),
     ):
         client = TestClient(app)
         chat_res = client.post("/api/chat", json={"message": "What skills does Ankith have?", "history": []})
@@ -182,34 +212,48 @@ def test_llm_eval_and_cohere_telemetry():
         assert chat_json["provider"] == "cohere"
         assert chat_json["model"] == "command-a-03-2025"
         assert chat_json["status"] == "primary"
+        assert chat_json["cache_hit"] is False
         assert chat_json["input_tokens"] == 310
         assert chat_json["output_tokens"] == 18
         assert chat_json["total_tokens"] == 328
         assert chat_json["latency_ms"] >= 1
+        assert cohere_mock.await_count == 1
 
-        # Visitor clicks thumbs down
-        fb_res = client.post(f"/api/llm-logs/{log_id}/feedback", json={"feedback": "down"})
+        # Repeat normalized query ("what skills does ankith have") -> must hit cache with 0 billed tokens
+        cached_res = client.post("/api/chat", json={"message": "  what skills does ankith have  ", "history": []})
+        assert cached_res.status_code == 200
+        cached_json = cached_res.json()
+        cached_log_id = cached_json["log_id"]
+        assert cached_json["provider"] == "cache"
+        assert cached_json["status"] == "cache_hit"
+        assert cached_json["cache_hit"] is True
+        assert cached_json["total_tokens"] == 0
+        assert cached_json["tokens_saved"] == 328
+        assert cohere_mock.await_count == 1
+
+        # Visitor clicks thumbs down on the cached answer -> evicts cache entry
+        fb_res = client.post(f"/api/llm-logs/{cached_log_id}/feedback", json={"feedback": "down"})
         assert fb_res.status_code == 200
         assert fb_res.json()["feedback"] == "down"
+        assert len(cache_store) == 0
 
         eval_res = client.get("/api/llm-eval?limit=10")
         assert eval_res.status_code == 200
         eval_json = eval_res.json()
-        assert eval_json["summary"]["total_queries"] == 1
+        assert eval_json["summary"]["total_queries"] == 2
         assert eval_json["summary"]["cohere_queries"] == 1
+        assert eval_json["summary"]["cache_hits"] == 1
+        assert eval_json["summary"]["cache_hit_rate_pct"] == 50.0
         assert eval_json["summary"]["total_tokens"] == 328
+        assert eval_json["summary"]["total_tokens_saved"] == 328
         assert eval_json["summary"]["primary_rate_pct"] == 100.0
         assert eval_json["summary"]["thumbs_down_count"] == 1
         assert eval_json["summary"]["unresolved_thumbs_down"] == 1
         assert eval_json["summary"]["resolved_thumbs_down"] == 0
-        assert len(eval_json["logs"]) == 1
-        assert eval_json["logs"][0]["query"] == "What skills does Ankith have?"
-        assert eval_json["logs"][0]["feedback"] == "down"
-        assert eval_json["logs"][0]["resolution_status"] == "open"
 
         # Developer marks the thumbs-down query resolved/considered for development:
         # unresolved_thumbs_down must drop to 0, while DB feedback MUST stay "down"!
-        resolve_res = client.post(f"/api/llm-logs/{log_id}/resolve", json={"resolution_status": "resolved"})
+        resolve_res = client.post(f"/api/llm-logs/{cached_log_id}/resolve", json={"resolution_status": "resolved"})
         assert resolve_res.status_code == 200
         assert resolve_res.json()["feedback"] == "down"
         assert resolve_res.json()["resolution_status"] == "resolved"
@@ -218,5 +262,12 @@ def test_llm_eval_and_cohere_telemetry():
         assert eval_after["summary"]["thumbs_down_count"] == 1
         assert eval_after["summary"]["unresolved_thumbs_down"] == 0
         assert eval_after["summary"]["resolved_thumbs_down"] == 1
-        assert eval_after["logs"][0]["feedback"] == "down"
-        assert eval_after["logs"][0]["resolution_status"] == "resolved"
+        resolved_entry = next(l for l in eval_after["logs"] if l["id"] == cached_log_id)
+        assert resolved_entry["feedback"] == "down"
+        assert resolved_entry["resolution_status"] == "resolved"
+
+        # Next ask after eviction runs Cohere again
+        refresh_res = client.post("/api/chat", json={"message": "What skills does Ankith have?", "history": []})
+        assert refresh_res.status_code == 200
+        assert refresh_res.json()["cache_hit"] is False
+        assert cohere_mock.await_count == 2

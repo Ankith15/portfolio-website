@@ -22,11 +22,13 @@ class ChatResponse(BaseModel):
     provider: Optional[str] = Field(None, description="Provider name (cohere, workers_ai, grounded_retrieval)")
     model: Optional[str] = Field(None, description="Model identifier used")
     status: Optional[str] = Field(None, description="Routing status (primary, backup_llm, backup_retrieval)")
-    latency_ms: int = Field(0, description="LLM generation latency in milliseconds")
+    latency_ms: int = Field(0, description="LLM or cache latency in milliseconds")
     total_latency_ms: int = Field(0, description="Total endpoint latency in milliseconds")
     input_tokens: int = Field(0, description="Input/prompt tokens used")
     output_tokens: int = Field(0, description="Output/completion tokens used")
     total_tokens: int = Field(0, description="Total tokens used")
+    cache_hit: bool = Field(False, description="Whether response was served from query cache")
+    tokens_saved: int = Field(0, description="Tokens saved when served from cache")
     timestamp: str = Field(..., description="Formatted response timestamp")
 
 
@@ -42,6 +44,8 @@ class LlmLogEntry(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
+    tokens_saved: int = 0
+    cache_key: Optional[str] = None
     data_source: str = "mongodb"
     fallback_reason: Optional[str] = None
     feedback: Optional[Literal["up", "down"]] = None

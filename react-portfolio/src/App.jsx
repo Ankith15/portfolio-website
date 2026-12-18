@@ -8,59 +8,59 @@ import Chatbot from './components/Chatbot/Chatbot';
 import LlmEvalDashboard from './components/LlmEvalDashboard';
 import { fetchAboutData } from './services/portfolioApi';
 
-const DEFAULT_EDUCATION = [
-  {
-    degree: 'MSc in Data Science',
-    institution: 'Jain University',
-    location: 'Bangalore, India',
-    period: '2022 – 2024',
-  },
-  {
-    degree: 'BSc in Economics, Statistics & Mathematics',
-    institution: 'St Aloysius College Mangalore',
-    location: 'Mangalore, Karnataka',
-    period: '2019 – 2022',
-  },
-];
-
 const CURRENT_YEAR = new Date().getFullYear();
 
 export default function App() {
   const [about, setAbout] = useState(null);
+  const [aboutLoading, setAboutLoading] = useState(true);
+  const [aboutError, setAboutError] = useState(null);
   const [isEvalOpen, setIsEvalOpen] = useState(false);
+
+  const loadAbout = async () => {
+    setAboutLoading(true);
+    setAboutError(null);
+    try {
+      const data = await fetchAboutData();
+      setAbout(data || null);
+    } catch (err) {
+      setAboutError(err?.message || 'Unable to reach /api/about.');
+    } finally {
+      setAboutLoading(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
     fetchAboutData()
       .then((data) => {
-        if (active && data) {
-          setAbout(data);
-        }
+        if (!active) return;
+        setAbout(data || null);
+        setAboutLoading(false);
       })
       .catch((err) => {
-        console.warn('About API offline or failed, using default data:', err);
+        if (!active) return;
+        setAboutError(err?.message || 'Unable to reach /api/about.');
+        setAboutLoading(false);
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const educationList =
-    about?.education && about.education.length > 0 ? about.education : DEFAULT_EDUCATION;
-  const email = about?.email || 'ankith15bhandary@gmail.com';
-  const githubUrl = about?.github_url || 'https://github.com/Ankith15';
-  const linkedinUrl =
-    about?.linkedin_url || 'http://www.linkedin.com/in/ankith-bhandary-642918240';
-  const displayName = about?.name || 'Ankith R Bhandary';
+  const educationList = Array.isArray(about?.education) ? about.education : [];
+  const email = about?.email || '';
+  const githubUrl = about?.github_url || '';
+  const linkedinUrl = about?.linkedin_url || '';
+  const displayName = about?.name || '';
 
   return (
     <div className="min-h-screen bg-[#F2EBDC] text-[#12301F] font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Top Navigation */}
-      <Navbar name={displayName} onOpenEvalDashboard={() => setIsEvalOpen(true)} />
+      <Navbar name={displayName || 'Portfolio'} onOpenEvalDashboard={() => setIsEvalOpen(true)} />
 
       <main>
         {/* About / Hero Section (Dark Green Background) */}
-        <HeroSection about={about} />
+        <HeroSection about={about} loading={aboutLoading} error={aboutError} onRetry={loadAbout} />
 
         {/* Experience Section: Animated Vertical Career Tree (Beige Background) */}
         <CareerTreeExperience />
@@ -81,19 +81,32 @@ export default function App() {
               Academic Background
             </h2>
             <div className="flex flex-col gap-5">
-              {educationList.map((edu, idx) => (
-                <div
-                  key={`${edu.institution}-${idx}`}
-                  className="bg-gradient-to-br from-[#194029] via-[#143422] to-[#0D2417] p-6 rounded-2xl border border-white/15 shadow-lg hover:border-[#4ADE80]/50 transition-colors"
-                >
-                  <h3 className="text-xl font-bold text-white">{edu.degree}</h3>
-                  <p className="text-sm font-semibold text-[#A3B899] mt-1">{edu.institution}</p>
-                  <p className="text-xs text-[#D5DECE]/80 mt-1.5 font-['JetBrains_Mono',monospace]">
-                    {edu.location ? `${edu.location} • ` : ''}
-                    {edu.period}
-                  </p>
+              {aboutLoading && educationList.length === 0 ? (
+                [0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-28 rounded-2xl bg-white/10 border border-white/10 animate-pulse"
+                  />
+                ))
+              ) : aboutError && educationList.length === 0 ? (
+                <div className="p-5 rounded-2xl bg-red-500/10 border border-red-400/30 text-sm text-red-100">
+                  Unable to load education records from Backend API ({aboutError}).
                 </div>
-              ))}
+              ) : (
+                educationList.map((edu, idx) => (
+                  <div
+                    key={`${edu.institution}-${idx}`}
+                    className="bg-gradient-to-br from-[#194029] via-[#143422] to-[#0D2417] p-6 rounded-2xl border border-white/15 shadow-lg hover:border-[#4ADE80]/50 transition-colors"
+                  >
+                    <h3 className="text-xl font-bold text-white">{edu.degree}</h3>
+                    <p className="text-sm font-semibold text-[#A3B899] mt-1">{edu.institution}</p>
+                    <p className="text-xs text-[#D5DECE]/80 mt-1.5 font-['JetBrains_Mono',monospace]">
+                      {edu.location ? `${edu.location} • ` : ''}
+                      {edu.period}
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </section>
@@ -111,28 +124,40 @@ export default function App() {
               Interested in collaborating or discussing AI engineering opportunities?
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
-              <a
-                href={`mailto:${email}`}
-                className="px-7 py-3.5 rounded-full bg-[#12301F] text-[#F2EBDC] font-semibold text-sm hover:bg-[#1B4630] transition-all hover:-translate-y-0.5 shadow-md shadow-[#12301F]/20"
-              >
-                {email}
-              </a>
-              <a
-                href={githubUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-6 py-3.5 rounded-full border border-[#12301F]/30 text-[#12301F] font-semibold text-sm hover:bg-[#12301F] hover:text-[#F2EBDC] transition-all hover:-translate-y-0.5"
-              >
-                GitHub
-              </a>
-              <a
-                href={linkedinUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-6 py-3.5 rounded-full border border-[#12301F]/30 text-[#12301F] font-semibold text-sm hover:bg-[#12301F] hover:text-[#F2EBDC] transition-all hover:-translate-y-0.5"
-              >
-                LinkedIn
-              </a>
+              {aboutLoading && !about ? (
+                <div className="h-11 w-64 rounded-full bg-[#12301F]/15 animate-pulse" />
+              ) : (
+                <>
+                  {email && (
+                    <a
+                      href={`mailto:${email}`}
+                      className="px-7 py-3.5 rounded-full bg-[#12301F] text-[#F2EBDC] font-semibold text-sm hover:bg-[#1B4630] transition-all hover:-translate-y-0.5 shadow-md shadow-[#12301F]/20"
+                    >
+                      {email}
+                    </a>
+                  )}
+                  {githubUrl && (
+                    <a
+                      href={githubUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-6 py-3.5 rounded-full border border-[#12301F]/30 text-[#12301F] font-semibold text-sm hover:bg-[#12301F] hover:text-[#F2EBDC] transition-all hover:-translate-y-0.5"
+                    >
+                      GitHub
+                    </a>
+                  )}
+                  {linkedinUrl && (
+                    <a
+                      href={linkedinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-6 py-3.5 rounded-full border border-[#12301F]/30 text-[#12301F] font-semibold text-sm hover:bg-[#12301F] hover:text-[#F2EBDC] transition-all hover:-translate-y-0.5"
+                    >
+                      LinkedIn
+                    </a>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </section>
