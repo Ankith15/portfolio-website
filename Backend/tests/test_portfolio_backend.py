@@ -29,14 +29,15 @@ def test_resume_seed_payload_validates_all_collections():
     assert "Generative AI & Agents" in payload["about"].skills
 
     companies = [e.company_name for e in payload["experiences"]]
-    assert companies == ["Bosch India Limited", "Coresight Research", "Zerogram"]
+    assert companies == ["Bosch India Limited", "Prodigal AI", "Coresight Research", "Zerogram"]
 
     personal = [p for p in payload["projects"] if p.category == "personal"]
     professional = [p for p in payload["projects"] if p.category == "professional"]
-    assert len(personal) == 2
+    assert len(personal) == 3
     assert len(professional) == 6
     assert any("Travel Agent" in p.name for p in personal)
     assert any("Rice Blast" in p.name for p in personal)
+    assert any("RAPTOR" in p.name for p in personal)
     assert len(payload["freelance"]) == 2
     assert len(payload["blogs"]) == 2
 
@@ -66,8 +67,8 @@ def test_api_endpoints_and_chat_with_seeded_data():
 
         assert client.get("/").status_code == 200
         assert client.get("/api/about").json()[0]["name"] == "Ankith R Bhandary"
-        assert len(client.get("/api/experience").json()) == 3
-        assert len(client.get("/api/projects").json()) == 8
+        assert len(client.get("/api/experience").json()) == 4
+        assert len(client.get("/api/projects").json()) == 9
         assert len(client.get("/api/freelance").json()) == 2
         assert len(client.get("/api/blogs").json()) == 2
 
@@ -91,6 +92,7 @@ def test_api_endpoints_and_chat_with_seeded_data():
 
 def test_lifespan_and_endpoints_when_database_disconnected():
     with (
+        patch("db.database.AsyncIOMotorClient", side_effect=RuntimeError("DNS NXDOMAIN test")),
         patch("services.chat_service._generate_with_llm", new=AsyncMock(return_value=(None, None))),
         TestClient(app) as client,
     ):
@@ -108,4 +110,113 @@ def test_lifespan_and_endpoints_when_database_disconnected():
         assert chat_res.status_code == 200
         chat_json = chat_res.json()
         assert chat_json["data_source"] == "resume_fallback"
+        assert chat_json["provider"] == "grounded_retrieval"
+        assert chat_json["status"] == "backup_retrieval"
         assert "LangGraph" in chat_json["reply"]
+
+
+def test_llm_eval_and_cohere_telemetry():
+    payload = build_resume_seed_payload()
+    about_dict = {**_dump(payload["about"]), "id": "about-1"}
+    exp_dicts = [{**_dump(e), "id": f"exp-{i}"} for i, e in enumerate(payload["experiences"], 1)]
+    proj_dicts = [{**_dump(p), "id": f"proj-{i}"} for i, p in enumerate(payload["projects"], 1)]
+    freelance_dicts = [{**_dump(f), "id": f"free-{i}"} for i, f in enumerate(payload["freelance"], 1)]
+    blog_dicts = [{**_dump(b), "id": f"blog-{i}"} for i, b in enumerate(payload["blogs"], 1)]
+
+    recorded_logs = []
+
+    class FakeCursor:
+        def __init__(self, docs):
+            self._docs = list(docs)
+
+        def sort(self, key, direction):
+            reverse = direction < 0
+            self._docs.sort(key=lambda d: d.get(key, ""), reverse=reverse)
+            return self
+
+        def limit(self, n):
+            self._docs = self._docs[:n]
+            return self
+
+        async def to_list(self, length=1000):
+            return self._docs[:length]
+
+    class FakeCollection:
+        async def insert_one(self, doc):
+            recorded_logs.append(doc)
+
+        def find(self, _filter):
+            return FakeCursor(recorded_logs)
+
+        async def find_one(self, query):
+            for doc in recorded_logs:
+                if doc.get("id") == query.get("id"):
+                    return doc
+            return None
+
+        async def update_one(self, query, update):
+            doc = await self.find_one(query)
+            if doc and "$set" in update:
+                doc.update(update["$set"])
+
+    fake_db = {"llm_logs": FakeCollection()}
+
+    with (
+        patch("services.chat_service.get_all_about", new=AsyncMock(return_value=[about_dict])),
+        patch("services.chat_service.get_all_experience", new=AsyncMock(return_value=exp_dicts)),
+        patch("services.chat_service.get_all_projects", new=AsyncMock(return_value=proj_dicts)),
+        patch("services.chat_service.get_all_freelance", new=AsyncMock(return_value=freelance_dicts)),
+        patch("services.chat_service.get_all_blogs", new=AsyncMock(return_value=blog_dicts)),
+        patch("services.chat_service.get_database", return_value=fake_db),
+        patch(
+            "services.chat_service._try_cohere",
+            new=AsyncMock(return_value=("Ankith specializes in Generative AI, LangGraph, and FastAPI.", 310, 18, "command-a-03-2025")),
+        ),
+    ):
+        client = TestClient(app)
+        chat_res = client.post("/api/chat", json={"message": "What skills does Ankith have?", "history": []})
+        assert chat_res.status_code == 200
+        chat_json = chat_res.json()
+        log_id = chat_json["log_id"]
+        assert log_id
+        assert chat_json["provider"] == "cohere"
+        assert chat_json["model"] == "command-a-03-2025"
+        assert chat_json["status"] == "primary"
+        assert chat_json["input_tokens"] == 310
+        assert chat_json["output_tokens"] == 18
+        assert chat_json["total_tokens"] == 328
+        assert chat_json["latency_ms"] >= 1
+
+        # Visitor clicks thumbs down
+        fb_res = client.post(f"/api/llm-logs/{log_id}/feedback", json={"feedback": "down"})
+        assert fb_res.status_code == 200
+        assert fb_res.json()["feedback"] == "down"
+
+        eval_res = client.get("/api/llm-eval?limit=10")
+        assert eval_res.status_code == 200
+        eval_json = eval_res.json()
+        assert eval_json["summary"]["total_queries"] == 1
+        assert eval_json["summary"]["cohere_queries"] == 1
+        assert eval_json["summary"]["total_tokens"] == 328
+        assert eval_json["summary"]["primary_rate_pct"] == 100.0
+        assert eval_json["summary"]["thumbs_down_count"] == 1
+        assert eval_json["summary"]["unresolved_thumbs_down"] == 1
+        assert eval_json["summary"]["resolved_thumbs_down"] == 0
+        assert len(eval_json["logs"]) == 1
+        assert eval_json["logs"][0]["query"] == "What skills does Ankith have?"
+        assert eval_json["logs"][0]["feedback"] == "down"
+        assert eval_json["logs"][0]["resolution_status"] == "open"
+
+        # Developer marks the thumbs-down query resolved/considered for development:
+        # unresolved_thumbs_down must drop to 0, while DB feedback MUST stay "down"!
+        resolve_res = client.post(f"/api/llm-logs/{log_id}/resolve", json={"resolution_status": "resolved"})
+        assert resolve_res.status_code == 200
+        assert resolve_res.json()["feedback"] == "down"
+        assert resolve_res.json()["resolution_status"] == "resolved"
+
+        eval_after = client.get("/api/llm-eval?limit=10").json()
+        assert eval_after["summary"]["thumbs_down_count"] == 1
+        assert eval_after["summary"]["unresolved_thumbs_down"] == 0
+        assert eval_after["summary"]["resolved_thumbs_down"] == 1
+        assert eval_after["logs"][0]["feedback"] == "down"
+        assert eval_after["logs"][0]["resolution_status"] == "resolved"

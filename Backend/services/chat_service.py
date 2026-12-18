@@ -1,30 +1,38 @@
 """
-MongoDB-grounded AI Portfolio Chat Service.
+MongoDB-grounded AI Portfolio Chat Service & LLM Telemetry Tracker.
 
 Loads live portfolio records from MongoDB (`about`, `experience`, `projects`,
-`websites`, `blogs`), formats them into structured context, and answers visitor
-questions via an available LLM provider (Gemini, Cohere, Groq, OpenAI) or a
-deterministic retrieval-grounded responder over the live MongoDB records.
+`websites`, `blogs`), answers visitor questions with Cohere (`command-a-03-2025`)
+as primary LLM (with optional fallback LLMs and deterministic grounded retrieval),
+and records every invocation's latency, tokens, and routing status in MongoDB `llm_logs`.
 """
 
 import asyncio
 import logging
 import os
 import re
-from datetime import datetime
+import time
+import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from pymongo.errors import PyMongoError
 
 from core.config import settings
-from db.database import DatabaseUnavailableError
+from db.database import DatabaseUnavailableError, get_database
 from repository.about_repo import get_all_about
 from repository.blog_repo import get_all_blogs
 from repository.experience_repo import get_all_experience
 from repository.freelance_repo import get_all_freelance
 from repository.projects_repo import get_all_projects
-from schemas.chat_schema import ChatHistoryItem, ChatResponse
+from schemas.chat_schema import (
+    ChatHistoryItem,
+    ChatResponse,
+    LlmEvalResponse,
+    LlmLogEntry,
+    LogActionResponse,
+)
 from seed_from_resume import build_resume_seed_payload
 
 logger = logging.getLogger(__name__)
@@ -183,9 +191,13 @@ def _build_system_prompt(context: str) -> str:
     )
 
 
+def _estimate_tokens(text: str) -> int:
+    return max(1, (len(text) + 3) // 4) if text else 0
+
+
 async def _try_gemini(
     message: str, history: List[ChatHistoryItem], system_prompt: str
-) -> Optional[str]:
+) -> Optional[Tuple[str, int, int, str]]:
     api_key = _get_api_key("GEMINI_API_KEY", "GOOGLE_API_KEY")
     if not api_key:
         return None
@@ -195,9 +207,10 @@ async def _try_gemini(
         contents.append({"role": role, "parts": [{"text": item.content}]})
     contents.append({"role": "user", "parts": [{"text": message}]})
 
+    model_name = "gemini-2.0-flash"
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.0-flash:generateContent?key={api_key}"
+        f"{model_name}:generateContent?key={api_key}"
     )
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -213,40 +226,58 @@ async def _try_gemini(
         parts = candidates[0].get("content", {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts).strip()
         if text:
-            return text
+            meta = body.get("usageMetadata") or {}
+            in_tok = int(meta.get("promptTokenCount") or _estimate_tokens(system_prompt + message))
+            out_tok = int(meta.get("candidatesTokenCount") or _estimate_tokens(text))
+            return text, in_tok, out_tok, model_name
     return None
 
 
 async def _try_cohere(
     message: str, history: List[ChatHistoryItem], system_prompt: str
-) -> Optional[str]:
+) -> Optional[Tuple[str, int, int, str]]:
     api_key = _get_api_key("COHERE_API_KEY")
     if not api_key:
         return None
-    import cohere
 
     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
     for item in history[-6:]:
         messages.append({"role": item.role, "content": item.content})
     messages.append({"role": "user", "content": message})
 
-    async with cohere.AsyncClientV2(api_key=api_key, timeout=15.0) as client:
+    last_error: Optional[Exception] = None
+    async with httpx.AsyncClient(timeout=20.0) as client:
         for model_name in ("command-a-03-2025", "command-r-plus-08-2024", "command-r-08-2024"):
             try:
-                resp = await client.chat(
-                    model=model_name,
-                    messages=messages,
-                    temperature=0.4,
-                    max_tokens=450,
+                resp = await client.post(
+                    "https://api.cohere.com/v2/chat",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model_name,
+                        "messages": messages,
+                        "temperature": 0.35,
+                        "max_tokens": 420,
+                    },
                 )
-                content = resp.message.content if resp.message else None
-                if content:
-                    text = "".join(getattr(block, "text", "") for block in content).strip()
-                    if text:
-                        return text
+                resp.raise_for_status()
+                body = resp.json()
+                blocks = (body.get("message") or {}).get("content") or []
+                text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict)).strip()
+                if text:
+                    usage = body.get("usage") or {}
+                    tokens = usage.get("tokens") or usage.get("billed_units") or {}
+                    in_tok = int(tokens.get("input_tokens") or _estimate_tokens(system_prompt + message))
+                    out_tok = int(tokens.get("output_tokens") or _estimate_tokens(text))
+                    return text, in_tok, out_tok, model_name
             except Exception as exc:
+                last_error = exc
                 logger.debug("Cohere model %s failed: %s", model_name, exc)
                 continue
+    if last_error:
+        raise last_error
     return None
 
 
@@ -255,7 +286,7 @@ async def _try_openai_compatible(
     history: List[ChatHistoryItem],
     system_prompt: str,
     provider: str,
-) -> Optional[str]:
+) -> Optional[Tuple[str, int, int, str]]:
     if provider == "groq":
         api_key = _get_api_key("GROQ_API_KEY")
         url = "https://api.groq.com/openai/v1/chat/completions"
@@ -283,28 +314,44 @@ async def _try_openai_compatible(
         body = resp.json()
     choices = body.get("choices") or []
     if choices:
-        return (choices[0].get("message", {}).get("content") or "").strip() or None
+        text = (choices[0].get("message", {}).get("content") or "").strip()
+        if text:
+            usage = body.get("usage") or {}
+            in_tok = int(usage.get("prompt_tokens") or _estimate_tokens(system_prompt + message))
+            out_tok = int(usage.get("completion_tokens") or _estimate_tokens(text))
+            return text, in_tok, out_tok, model
     return None
 
 
 async def _generate_with_llm(
     message: str, history: List[ChatHistoryItem], context: str
-) -> Tuple[Optional[str], Optional[str]]:
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     system_prompt = _build_system_prompt(context)
     providers = [
-        ("gemini", lambda: _try_gemini(message, history, system_prompt)),
         ("cohere", lambda: _try_cohere(message, history, system_prompt)),
+        ("gemini", lambda: _try_gemini(message, history, system_prompt)),
         ("groq", lambda: _try_openai_compatible(message, history, system_prompt, "groq")),
         ("openai", lambda: _try_openai_compatible(message, history, system_prompt, "openai")),
     ]
+    fallback_reasons: List[str] = []
     for name, fn in providers:
         try:
-            reply = await fn()
-            if reply:
-                return reply, name
+            result = await fn()
+            if result:
+                text, in_tok, out_tok, model_name = result
+                return text, {
+                    "provider": name,
+                    "model": model_name,
+                    "status": "primary" if name == "cohere" else "backup_llm",
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok,
+                    "fallback_reasons": fallback_reasons,
+                }
+            fallback_reasons.append(f"{name}: API key not configured")
         except Exception as exc:
             logger.warning("LLM provider %s unavailable: %s", name, exc)
-    return None, None
+            fallback_reasons.append(f"{name}: {exc}")
+    return None, {"fallback_reasons": fallback_reasons}
 
 
 def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
@@ -450,22 +497,251 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
     )
 
 
+async def _record_llm_log(entry: Dict[str, Any]) -> None:
+    try:
+        db = get_database()
+        if db is None:
+            return
+        await db["llm_logs"].insert_one(dict(entry))
+    except Exception as exc:
+        logger.warning("Failed to persist llm_logs to MongoDB: %s", exc)
+
+
+async def get_llm_eval_data(limit: int = 25) -> LlmEvalResponse:
+    """Return aggregated LLM evaluation metrics and recent query logs from MongoDB."""
+    db = get_database()
+    if db is None:
+        return LlmEvalResponse(
+            summary={
+                "total_queries": 0,
+                "total_tokens": 0,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "avg_latency_ms": 0,
+                "cohere_queries": 0,
+                "workers_ai_queries": 0,
+                "retrieval_fallback_queries": 0,
+                "primary_rate_pct": 0.0,
+                "thumbs_up_count": 0,
+                "thumbs_down_count": 0,
+                "unresolved_thumbs_down": 0,
+                "resolved_thumbs_down": 0,
+            },
+            logs=[],
+        )
+
+    bounded = max(1, min(100, int(limit)))
+    all_docs = await db["llm_logs"].find({}).sort("created_at", -1).to_list(length=1000)
+    total_queries = len(all_docs)
+    total_input_tokens = sum(int(d.get("input_tokens") or 0) for d in all_docs)
+    total_output_tokens = sum(int(d.get("output_tokens") or 0) for d in all_docs)
+    total_tokens = sum(int(d.get("total_tokens") or 0) for d in all_docs)
+    avg_latency_ms = round(sum(int(d.get("latency_ms") or 0) for d in all_docs) / total_queries) if total_queries else 0
+    cohere_queries = sum(1 for d in all_docs if d.get("provider") == "cohere")
+    workers_ai_queries = sum(1 for d in all_docs if d.get("provider") == "workers_ai")
+    retrieval_fallback_queries = sum(1 for d in all_docs if d.get("provider") == "grounded_retrieval")
+    primary_rate_pct = round((cohere_queries / total_queries) * 100, 1) if total_queries else 0.0
+    thumbs_up_count = sum(1 for d in all_docs if d.get("feedback") == "up")
+    thumbs_down_count = sum(1 for d in all_docs if d.get("feedback") == "down")
+    unresolved_thumbs_down = sum(
+        1
+        for d in all_docs
+        if d.get("feedback") == "down" and (d.get("resolution_status") or "open") != "resolved"
+    )
+    resolved_thumbs_down = sum(
+        1
+        for d in all_docs
+        if d.get("feedback") == "down" and d.get("resolution_status") == "resolved"
+    )
+
+    logs = [
+        LlmLogEntry(
+            id=str(d.get("id") or d.get("_id") or ""),
+            query=str(d.get("query") or ""),
+            reply_preview=d.get("reply_preview"),
+            provider=str(d.get("provider") or "grounded_retrieval"),
+            model=str(d.get("model") or "unknown"),
+            status=str(d.get("status") or "backup_retrieval"),
+            latency_ms=int(d.get("latency_ms") or 0),
+            total_latency_ms=int(d.get("total_latency_ms") or 0),
+            input_tokens=int(d.get("input_tokens") or 0),
+            output_tokens=int(d.get("output_tokens") or 0),
+            total_tokens=int(d.get("total_tokens") or 0),
+            data_source=str(d.get("data_source") or "mongodb"),
+            fallback_reason=d.get("fallback_reason"),
+            feedback=d.get("feedback"),
+            feedback_at=d.get("feedback_at"),
+            resolution_status=d.get("resolution_status") or "open",
+            resolved_at=d.get("resolved_at"),
+            created_at=str(d.get("created_at") or ""),
+        )
+        for d in all_docs[:bounded]
+    ]
+
+    return LlmEvalResponse(
+        summary={
+            "total_queries": total_queries,
+            "total_tokens": total_tokens,
+            "total_input_tokens": total_input_tokens,
+            "total_output_tokens": total_output_tokens,
+            "avg_latency_ms": avg_latency_ms,
+            "cohere_queries": cohere_queries,
+            "workers_ai_queries": workers_ai_queries,
+            "retrieval_fallback_queries": retrieval_fallback_queries,
+            "primary_rate_pct": primary_rate_pct,
+            "thumbs_up_count": thumbs_up_count,
+            "thumbs_down_count": thumbs_down_count,
+            "unresolved_thumbs_down": unresolved_thumbs_down,
+            "resolved_thumbs_down": resolved_thumbs_down,
+        },
+        logs=logs,
+    )
+
+
+async def update_llm_feedback(log_id: str, feedback: Optional[str]) -> LogActionResponse:
+    """Save visitor thumbs-up / thumbs-down feedback on an LLM log in MongoDB."""
+    db = get_database()
+    if db is None:
+        raise DatabaseUnavailableError("MongoDB connection is not initialized.")
+
+    existing = await db["llm_logs"].find_one({"id": log_id})
+    if not existing:
+        raise LookupError(f"LLM log '{log_id}' not found.")
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    feedback_at = now_iso if feedback in ("up", "down") else None
+    resolution_status = "open"
+    resolved_at = None
+
+    await db["llm_logs"].update_one(
+        {"id": log_id},
+        {
+            "$set": {
+                "feedback": feedback,
+                "feedback_at": feedback_at,
+                "resolution_status": resolution_status,
+                "resolved_at": resolved_at,
+            }
+        },
+    )
+    return LogActionResponse(
+        ok=True,
+        id=log_id,
+        feedback=feedback,
+        feedback_at=feedback_at,
+        resolution_status=resolution_status,
+        resolved_at=resolved_at,
+    )
+
+
+async def resolve_llm_log(log_id: str, resolution_status: str = "resolved") -> LogActionResponse:
+    """Mark a logged prompt as resolved/considered for dev without altering its DB feedback."""
+    db = get_database()
+    if db is None:
+        raise DatabaseUnavailableError("MongoDB connection is not initialized.")
+
+    existing = await db["llm_logs"].find_one({"id": log_id})
+    if not existing:
+        raise LookupError(f"LLM log '{log_id}' not found.")
+
+    resolved_at = (
+        datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if resolution_status == "resolved"
+        else None
+    )
+    # Intentionally preserve original `feedback` in MongoDB; only update dev triage fields.
+    await db["llm_logs"].update_one(
+        {"id": log_id},
+        {"$set": {"resolution_status": resolution_status, "resolved_at": resolved_at}},
+    )
+    return LogActionResponse(
+        ok=True,
+        id=log_id,
+        feedback=existing.get("feedback"),
+        feedback_at=existing.get("feedback_at"),
+        resolution_status=resolution_status,
+        resolved_at=resolved_at,
+    )
+
+
 async def generate_chat_reply(message: str, history: List[ChatHistoryItem]) -> ChatResponse:
-    """Load MongoDB portfolio context (or resume fallback when DB offline) and produce a grounded reply."""
+    """Load MongoDB portfolio context (or resume fallback when DB offline), run LLM chain, and log telemetry."""
+    req_start = time.perf_counter()
     portfolio_data, data_source = await load_portfolio_data()
     context = format_portfolio_context(portfolio_data)
 
-    reply, provider = await _generate_with_llm(message, history, context)
-    if reply and provider:
-        mode = provider
-    else:
-        reply = generate_grounded_reply(message, portfolio_data)
-        mode = "grounded_retrieval"
+    llm_start = time.perf_counter()
+    reply, llm_meta = await _generate_with_llm(message, history, context)
 
+    fallback_reasons: List[str] = []
+    if reply and isinstance(llm_meta, dict):
+        provider = str(llm_meta.get("provider") or "cohere")
+        model = str(llm_meta.get("model") or "command-a-03-2025")
+        eval_status = str(llm_meta.get("status") or ("primary" if provider == "cohere" else "backup_llm"))
+        in_tokens = int(llm_meta.get("input_tokens") or _estimate_tokens(message))
+        out_tokens = int(llm_meta.get("output_tokens") or _estimate_tokens(reply))
+        fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
+    elif reply and isinstance(llm_meta, str):
+        provider = llm_meta
+        model = llm_meta
+        eval_status = "primary" if llm_meta == "cohere" else "backup_llm"
+        in_tokens = _estimate_tokens(message)
+        out_tokens = _estimate_tokens(reply)
+    else:
+        if isinstance(llm_meta, dict):
+            fallback_reasons = list(llm_meta.get("fallback_reasons") or [])
+        reply = generate_grounded_reply(message, portfolio_data)
+        provider = "grounded_retrieval"
+        model = "mongodb-grounded-retriever"
+        eval_status = "backup_retrieval"
+        in_tokens = _estimate_tokens(message)
+        out_tokens = _estimate_tokens(reply)
+
+    llm_latency_ms = max(1, int((time.perf_counter() - llm_start) * 1000))
+    total_latency_ms = max(1, int((time.perf_counter() - req_start) * 1000))
+    total_tokens = in_tokens + out_tokens
+
+    now_utc = datetime.now(timezone.utc)
+    created_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     timestamp = datetime.now().strftime("%I:%M %p").lstrip("0")
+    fallback_note = "; ".join(fallback_reasons)[:400] if (eval_status != "primary" and fallback_reasons) else None
+    log_id = f"log-{int(now_utc.timestamp() * 1000)}-{uuid.uuid4().hex[:6]}"
+
+    await _record_llm_log({
+        "id": log_id,
+        "query": message[:500],
+        "reply_preview": reply[:400],
+        "provider": provider,
+        "model": model,
+        "status": eval_status,
+        "latency_ms": llm_latency_ms,
+        "total_latency_ms": total_latency_ms,
+        "input_tokens": in_tokens,
+        "output_tokens": out_tokens,
+        "total_tokens": total_tokens,
+        "data_source": data_source,
+        "fallback_reason": fallback_note,
+        "feedback": None,
+        "feedback_at": None,
+        "resolution_status": "open",
+        "resolved_at": None,
+        "created_at": created_at,
+    })
+
     return ChatResponse(
         reply=reply,
+        log_id=log_id,
+        feedback=None,
+        resolution_status="open",
         data_source=data_source,
-        mode=mode,
+        mode=provider,
+        provider=provider,
+        model=model,
+        status=eval_status,
+        latency_ms=llm_latency_ms,
+        total_latency_ms=total_latency_ms,
+        input_tokens=in_tokens,
+        output_tokens=out_tokens,
+        total_tokens=total_tokens,
         timestamp=timestamp,
     )

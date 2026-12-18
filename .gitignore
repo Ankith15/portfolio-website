@@ -219,3 +219,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 Ankith_R_Bhandary.docx
+
+# Cloudflare Workers / pywrangler build artifacts
+.wrangler/
+Backend/src/vendor/
+Backend/.venv/

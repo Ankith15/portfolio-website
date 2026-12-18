@@ -7,7 +7,7 @@ import './chatbot.css';
 
 const SESSION_STORAGE_BUBBLE_DISMISSED_KEY = 'portfolio_chat_bubble_dismissed';
 
-export default function Chatbot() {
+export default function Chatbot({ onOpenEvalDashboard }) {
   // Entrance states:
   // - hidden initially
   // - emerging (playing pop-up animation from bottom edge after ~1.5s delay)
@@ -120,6 +120,7 @@ export default function Chatbot() {
       <ChatPanel
         isOpen={isChatOpen}
         onClose={handleCloseChat}
+        onOpenEvalDashboard={onOpenEvalDashboard}
         avatarImage={aiDemonAvatarImg}
       />
     </>

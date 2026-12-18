@@ -95,6 +95,53 @@
   }
 }
 
+/* Luminous contour/border aura around the transparent AI demon cutout */
+@keyframes demon-border-shine {
+  0%, 100% {
+    filter:
+      drop-shadow(0 0 2px rgba(236, 253, 245, 0.8))
+      drop-shadow(0 0 9px rgba(74, 222, 128, 0.55))
+      drop-shadow(0 8px 20px rgba(0, 0, 0, 0.4));
+  }
+  50% {
+    filter:
+      drop-shadow(0 0 4px rgba(255, 255, 255, 0.95))
+      drop-shadow(0 0 14px rgba(74, 222, 128, 0.92))
+      drop-shadow(0 0 28px rgba(16, 185, 129, 0.65));
+  }
+}
+
+/* Glossy light sweep clipped strictly to the demon silhouette */
+@keyframes demon-light-sweep {
+  0% {
+    transform: translateX(-130%) rotate(18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  55% {
+    transform: translateX(140%) rotate(18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(140%) rotate(18deg);
+    opacity: 0;
+  }
+}
+
+/* Glowing border accent on the speech bubble */
+@keyframes bubble-border-shine {
+  0%, 100% {
+    border-color: rgba(53, 96, 74, 0.45);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.16), 0 0 12px rgba(74, 222, 128, 0.22);
+  }
+  50% {
+    border-color: rgba(74, 222, 128, 0.9);
+    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.2), 0 0 22px rgba(74, 222, 128, 0.55);
+  }
+}
+
 .animate-character-emerge {
   animation: character-emerge 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
@@ -121,6 +168,26 @@
 
 .animate-arrow-btn {
   animation: arrow-pulse 2.2s infinite;
+}
+
+.animate-demon-border-shine {
+  animation: demon-border-shine 2.4s ease-in-out infinite;
+  will-change: filter;
+}
+
+.animate-demon-light-sweep {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 45%,
+    rgba(110, 231, 183, 0.45) 55%,
+    transparent 100%
+  );
+  animation: demon-light-sweep 3.2s ease-in-out infinite;
+}
+
+.animate-bubble-border-shine {
+  animation: bubble-border-shine 2.4s ease-in-out infinite;
 }
 
 .typing-dot-1 {
@@ -165,11 +232,16 @@
   .animate-bubble-floating,
   .animate-panel-open,
   .animate-arrow-btn,
+  .animate-demon-border-shine,
+  .animate-bubble-border-shine,
   .typing-dot-1,
   .typing-dot-2,
   .typing-dot-3 {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
+  }
+  .animate-demon-light-sweep {
+    display: none;
   }
 }

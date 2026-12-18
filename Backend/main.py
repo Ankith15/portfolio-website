@@ -25,6 +25,7 @@ from api.experience import router as experience_router
 from api.freelance import router as freelance_router
 from api.projects import router as projects_router
 from api.blogs import router as blogs_router
+from api.chat import eval_router as llm_eval_router
 from api.chat import router as chat_router
 from api.personnel_details import router as legacy_personnel_router
 
@@ -74,6 +75,7 @@ app.include_router(freelance_router, prefix="/api")
 app.include_router(projects_router, prefix="/api")
 app.include_router(blogs_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+app.include_router(llm_eval_router, prefix="/api")
 app.include_router(legacy_personnel_router, prefix="/api")
 
 

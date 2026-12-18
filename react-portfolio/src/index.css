@@ -13,11 +13,16 @@
   }
   
   body {
-    font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #F2EBDC;
     color: #12301F;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 }
 
@@ -32,4 +37,62 @@
 
 .perspective-1200 {
   perspective: 1200px;
+}
+
+/* AI Eval Navbar Focal Blink & Sheen */
+@keyframes eval-focus-blink {
+  0%, 100% {
+    border-color: rgba(74, 222, 128, 0.5);
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.65), 0 0 12px rgba(74, 222, 128, 0.35);
+    background-color: rgba(16, 185, 129, 0.16);
+  }
+  50% {
+    border-color: rgba(167, 243, 208, 0.98);
+    box-shadow: 0 0 0 6px rgba(74, 222, 128, 0), 0 0 24px rgba(110, 231, 183, 0.85);
+    background-color: rgba(16, 185, 129, 0.3);
+  }
+}
+
+@keyframes eval-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  55% {
+    transform: translateX(220%) skewX(-20deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.animate-eval-focus {
+  animation: eval-focus-blink 1.75s ease-in-out infinite;
+}
+
+.animate-eval-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(167, 243, 208, 0.45) 50%,
+    transparent 100%
+  );
+  width: 55%;
+  animation: eval-sheen-sweep 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-eval-focus {
+    animation: none !important;
+    border-color: rgba(110, 231, 183, 0.85);
+    box-shadow: 0 0 14px rgba(74, 222, 128, 0.45);
+  }
+  .animate-eval-sheen {
+    display: none;
+  }
 }

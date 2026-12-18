@@ -1,6 +1,8 @@
 """
-Seed / Update MongoDB Atlas 'portfolio' database from the latest resume document
-(`Ankith_R_Bhandary.docx` / `Ankith_R_Bhandary.pdf`) and existing portfolio metadata.
+Seed / Update MongoDB Atlas 'portfolio' database from the latest resume documents
+(`Ankith_R_Bhandary.docx`, `Ankith_R_Bhandary.pdf`, `Ankith_Resume.docx`) while
+preserving rich portfolio entries (`RAPTOR`, `Kalpana Tourist`, `Prodigal AI`,
+detailed project write-ups, and GitHub contributor metadata).
 
 Usage:
     python seed_from_resume.py
@@ -22,7 +24,7 @@ from schemas.blog_schema import BlogCreate
 
 
 def build_resume_seed_payload() -> Dict[str, Any]:
-    """Structured portfolio payload derived directly from Ankith_R_Bhandary.docx."""
+    """Structured portfolio payload merging Ankith_R_Bhandary.docx with portfolio DB details."""
     about_doc = AboutItemCreate(
         name="Ankith R Bhandary",
         role="AI Engineer",
@@ -44,7 +46,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
         github_url="https://github.com/Ankith15",
         linkedin_url="http://www.linkedin.com/in/ankith-bhandary-642918240",
         portfolio_url="https://ankith15.github.io/Portfolio_website/",
-        current_address="Bangalore, India",
+        current_address="Bangalore / Udupi, India",
         permanent_address="Mangalore, Karnataka, India",
         skills={
             "Programming Languages": ["Python", "SQL", "R"],
@@ -109,16 +111,17 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             mode="Onsite",
             order=1,
             short_description=(
-                "Built an ML model with 98% accuracy for Feed Pump outcome prediction and "
-                "developed Power BI dashboards for Calibration VT Analysis."
+                "Performed EDA, preprocessing, and ML model development for a Feed Pump project "
+                "achieving 98% accuracy, and built Power BI dashboards for Calibration VT Analysis "
+                "and assembly-station pump production tracking."
             ),
             projects=[
                 ExperienceProject(
-                    name="Model Building for Feed Pump-ML Project",
-                    area="Machine Learning & EDA",
-                    major_tools=["Python", "NumPy", "Pandas", "Seaborn", "Matplotlib"],
+                    name="Feed Pump Fault Detection",
+                    area="Machine Learning and Predictive Analytics",
+                    major_tools=["Python", "Scikit-learn", "NumPy", "Pandas"],
                     all_tools=["Python", "NumPy", "Pandas", "Seaborn", "Matplotlib", "Scikit-learn"],
-                    short_description="Built a machine learning model with 98% accuracy to predict final-stage outcomes.",
+                    short_description="Built an ML model with 98% accuracy predicting final-stage Feed Pump outcomes.",
                     description=[
                         "Utilized Python (NumPy, Pandas, Seaborn, Matplotlib) for exploratory data analysis (EDA).",
                         "Built a machine learning model with 98% accuracy to predict final-stage outcomes, optimizing the production process.",
@@ -126,13 +129,61 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                     status=True,
                 ),
                 ExperienceProject(
-                    name="Calibration VT Analysis",
-                    area="Business Intelligence",
-                    major_tools=["Power BI", "Data Preprocessing"],
+                    name="Calibration VT Analysis Dashboard",
+                    area="Manufacturing Analytics & BI",
+                    major_tools=["Power BI", "Excel"],
                     all_tools=["Power BI", "Excel", "Python"],
-                    short_description="Developed a Power BI dashboard to improve calibration efficiency in Fuel Injection Pump testing.",
+                    short_description="Developed a Power BI dashboard to analyze and improve calibration efficiency in Fuel Injection Pump testing.",
                     description=[
                         "Performed data preprocessing and developed a Power BI dashboard to analyze and improve calibration efficiency in Fuel Injection Pump testing.",
+                    ],
+                    status=True,
+                ),
+                ExperienceProject(
+                    name="Pump Production Tracking Dashboard",
+                    area="Manufacturing Analytics & BI",
+                    major_tools=["Power BI", "Excel"],
+                    all_tools=["Power BI", "Excel"],
+                    short_description="Power BI station tracking dashboard across 7–8 assembly stations using barcodes and rework status indicators.",
+                    description=[
+                        "Tracked individual pump production across 7–8 assembly stations using serial numbers and barcodes with conditional status indicators.",
+                    ],
+                    status=True,
+                ),
+            ],
+        ),
+        ExperienceCreate(
+            company_name="Prodigal AI",
+            role="Agentic AI Intern",
+            start_date="Feb 2025",
+            end_date="Jun 2025",
+            is_working=False,
+            mode="Remote",
+            order=2,
+            short_description=(
+                "Developed LLM-powered Q&A and PDF RAG systems implementing Simple RAG, Advanced RAG "
+                "reranking, and Cache RAG with source tracking and structured workflows."
+            ),
+            projects=[
+                ExperienceProject(
+                    name="AI Question-Answering System",
+                    area="Generative AI & Retrieval QA",
+                    major_tools=["LLMs", "Python"],
+                    all_tools=["LLMs", "Python", "Retrieval QA", "Web Data Extraction"],
+                    short_description="Built an LLM-powered chatbot extracting structured website info to automate FAQ customer support.",
+                    description=[
+                        "Developed an LLM-powered question answering system extracting and structuring company website content for instant customer responses.",
+                    ],
+                    status=True,
+                ),
+                ExperienceProject(
+                    name="PDF-Based RAG System",
+                    area="Retrieval-Augmented Generation",
+                    major_tools=["LLMs", "RAG", "Python"],
+                    all_tools=["LLMs", "Python", "Simple RAG", "Advanced RAG", "Cache RAG", "Source Tracking"],
+                    short_description="Implemented Simple RAG, Advanced RAG, and Cache RAG over PDFs with source tracking.",
+                    description=[
+                        "Built a PDF-based RAG system using Simple RAG, Advanced RAG for ranking, and Cache RAG to accelerate repeated queries and reduce costs.",
                     ],
                     status=True,
                 ),
@@ -145,7 +196,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             end_date="Oct 2025",
             is_working=False,
             mode="Hybrid",
-            order=2,
+            order=3,
             short_description=(
                 "Built an automated CPG sales forecast evaluation system covering 85 CPG segments "
                 "using Python and created Tableau executive dashboards."
@@ -155,13 +206,12 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                     name="CPG Sales Forecast & Analytics System",
                     area="Forecasting & BI",
                     major_tools=["Python", "Tableau", "Forecasting"],
-                    all_tools=["Python", "Tableau", "Statistical Forecasting", "YoY Analysis"],
+                    all_tools=["Python", "Tableau", "Excel", "Statistical Forecasting", "YoY Analysis"],
                     short_description="Compared model-predicted vs actual weekly sales across 85 CPG segments.",
                     description=[
                         "Designed and implemented a CPG sales forecast system to compare model-predicted vs actual weekly sales covering 85 CPG segments using Python.",
-                        "Automated accuracy tracking, YoY growth analysis, and residual error computation, generating multi-level reports for ongoing performance monitoring and decision making.",
-                        "Collected and analyzed business data, compared it with historical reports, and created Tableau dashboards to map trends and visualize key insights.",
-                        "Applied forecasting and statistical techniques to predict future revenues and support data-driven business decisions.",
+                        "Automated accuracy tracking, YoY growth analysis, and residual error computation, generating multi-level reports.",
+                        "Created Tableau dashboards to map trends, visualize key insights, and forecast future revenues.",
                     ],
                     status=True,
                 ),
@@ -174,7 +224,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             end_date="Present",
             is_working=True,
             mode="Onsite",
-            order=3,
+            order=4,
             short_description=(
                 "Designing agentic LangGraph AI assistants, PWA asset audit workflows, ML churn models, "
                 "and scalable FastAPI + PostgreSQL + Redis microservices deployed to Azure."
@@ -183,12 +233,12 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                 ExperienceProject(
                     name="Agentic AI Assistant (LangGraph & Azure)",
                     area="GenAI & Agentic AI",
-                    major_tools=["LangGraph", "FastAPI", "Docker", "Azure App Service"],
-                    all_tools=["LangGraph", "FastAPI", "PostgreSQL", "Docker", "Azure App Service", "Azure Pipelines"],
+                    major_tools=["LangGraph", "FastAPI", "PostgreSQL", "Redis"],
+                    all_tools=["LangGraph", "FastAPI", "PostgreSQL", "Redis", "Docker", "Azure App Service", "Azure Pipelines"],
                     short_description="Multi-tool LangGraph AI assistant for natural language enterprise DB querying, cutting reporting turnaround by 80%.",
                     description=[
                         "Built an agentic multi-tool AI assistant using LangGraph to enable natural language querying across enterprise databases, cutting ad-hoc reporting turnaround by 80%.",
-                        "Containerized with Docker and deployed to Azure App Service via Azure Pipelines.",
+                        "Engineered Redis semantic caching, tenant RBAC guardrails, and containerized deployment to Azure App Service via Azure Pipelines.",
                     ],
                     status=True,
                 ),
@@ -200,7 +250,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                     short_description="Led a team of 3 to build a PWA for asset audits with AI image feature extraction and voice-to-text.",
                     description=[
                         "Led a team of 3 in designing and developing a Progressive Web Application (PWA) for asset audits.",
-                        "Worked on overall application architecture and backend design, and developed AI-based image feature extraction and voice-to-text features to simplify asset data collection and audit processes.",
+                        "Worked on overall application architecture and backend design, and developed AI-based image feature extraction and voice-to-text features.",
                     ],
                     status=True,
                 ),
@@ -212,7 +262,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                     short_description="ML churn prediction model evaluated with Precision, Recall, F1-score, and ROC-AUC.",
                     description=[
                         "Developed a machine learning model to predict customer churn using historical customer data, performing EDA, feature engineering, and model optimization.",
-                        "Evaluated model performance using Precision, Recall, F1-score, and ROC-AUC to identify high-risk customers and support customer retention strategies.",
+                        "Evaluated model performance using Precision, Recall, F1-score, and ROC-AUC to support retention strategies.",
                     ],
                     status=True,
                 ),
@@ -220,8 +270,8 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                     name="Asset & Energy Management Backend",
                     area="Backend Architecture",
                     major_tools=["FastAPI", "PostgreSQL", "Redis", "Azure CI/CD"],
-                    all_tools=["FastAPI", "SQLAlchemy", "PostgreSQL", "Redis", "Docker", "Azure CI/CD", "RBAC"],
-                    short_description="Async REST microservices for 1,500+ assets and real-time smart meter feeds with Redis caching.",
+                    all_tools=["FastAPI", "SQLAlchemy", "Alembic", "PostgreSQL", "Redis", "Docker", "Azure CI/CD", "RBAC"],
+                    short_description="Async REST microservices for 1,500+ assets and real-time smart meter feeds with Redis caching and RBAC.",
                     description=[
                         "Developed asynchronous REST microservices for 1,500+ assets and real-time smart meter feeds, implementing Redis caching for sub-second query latency.",
                         "Implemented PostgreSQL time-series data management, bulk ingestion pipelines, hierarchical multi-tenant RBAC, and automated Azure deployments using Docker and CI/CD.",
@@ -233,7 +283,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
     ]
 
     projects: List[ProjectCreate] = [
-        # Professional Projects (from Work Experience in resume)
+        # Professional Projects (from Work Experience)
         ProjectCreate(
             name="Agentic AI Assistant (LangGraph & Azure)",
             area="Agentic AI & LLMs",
@@ -242,14 +292,14 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             metrics="80% faster ad-hoc reporting",
             order=1,
             major_tools=["LangGraph", "FastAPI", "Docker", "Azure App Service", "Azure Pipelines"],
-            all_tools=["LangGraph", "Python", "FastAPI", "Text-to-SQL", "Docker", "Azure App Service", "Azure Pipelines"],
+            all_tools=["LangGraph", "Python", "FastAPI", "Redis", "Text-to-SQL", "Docker", "Azure App Service", "Azure Pipelines"],
             short_description=(
                 "Built an agentic multi-tool AI assistant using LangGraph to enable natural language "
                 "querying across enterprise databases, cutting ad-hoc reporting turnaround by 80%."
             ),
             description=[
                 "Built an agentic multi-tool AI assistant using LangGraph for natural language querying across enterprise databases.",
-                "Cut ad-hoc reporting turnaround by 80%.",
+                "Cut ad-hoc reporting turnaround by 80% with Redis caching and multi-tenant guardrails.",
                 "Containerized with Docker and deployed to Azure App Service via Azure Pipelines.",
             ],
             status=True,
@@ -294,7 +344,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             status=True,
         ),
         ProjectCreate(
-            name="Customer Churn & Asset Life ML",
+            name="Customer Churn Prediction",
             area="Machine Learning",
             category="professional",
             company="Zerogram",
@@ -320,7 +370,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             metrics="85 CPG segments covered",
             order=5,
             major_tools=["Python", "Tableau", "Time-Series", "YoY Analysis"],
-            all_tools=["Python", "Tableau", "Statistical Forecasting", "Residual Error Computation"],
+            all_tools=["Python", "Tableau", "Excel", "Statistical Forecasting", "Residual Error Computation"],
             short_description=(
                 "Automated CPG sales forecast system comparing model-predicted vs actual weekly sales "
                 "across 85 segments with accuracy tracking, YoY growth, and Tableau dashboards."
@@ -339,25 +389,25 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             metrics="98% Model Accuracy",
             order=6,
             major_tools=["Python", "NumPy", "Pandas", "Power BI", "Seaborn"],
-            all_tools=["Python", "NumPy", "Pandas", "Seaborn", "Matplotlib", "Power BI"],
+            all_tools=["Python", "NumPy", "Pandas", "Seaborn", "Matplotlib", "Power BI", "Excel"],
             short_description=(
                 "Built an ML model with 98% accuracy for Feed Pump final-stage outcomes and created "
-                "a Power BI dashboard for Calibration VT Analysis in Fuel Injection Pump testing."
+                "Power BI dashboards for Calibration VT Analysis and assembly-station tracking."
             ),
             description=[
                 "Performed EDA with NumPy, Pandas, Seaborn, and Matplotlib and built a 98% accurate ML model.",
-                "Developed a Power BI dashboard to analyze and improve calibration efficiency in Fuel Injection Pump testing.",
+                "Developed Power BI dashboards for Calibration VT Analysis and multi-station pump production tracking.",
             ],
             status=True,
         ),
-        # Personal Projects (from PROJECTS section in resume)
+        # Personal Projects (Resume + MongoDB portfolio)
         ProjectCreate(
             name="AI Powered Travel Agent (Using Agentic AI)",
             area="Agentic AI & LLMs",
             category="personal",
             metrics="Live Bus, Train, Flight & Hotel Agents",
             order=1,
-            major_tools=["LangChain", "Streamlit", "Selenium", "Groq API", "Cohere API"],
+            major_tools=["LangChain", "Selenium", "Groq (Qwen-2.5-32B)", "Cohere API", "Streamlit"],
             all_tools=["Python", "LangChain", "Multi-Agent Systems", "Streamlit", "Selenium", "Groq API", "Cohere API"],
             short_description=(
                 "AI-powered travel planner providing real-time bus, train, flight, and hotel details "
@@ -368,6 +418,7 @@ def build_resume_seed_payload() -> Dict[str, Any]:
                 "Implemented LangChain-based modular agents for ticket search, hotel booking, and travel recommendations using live data.",
                 "Built an interactive Streamlit interface with automated Selenium data collection and Groq + Cohere APIs.",
             ],
+            contributors={"Abhay Bisht": "https://github.com/AbhayBisht0801"},
             github_link="https://github.com/AbhayBisht0801/Travel-agent",
             link="https://github.com/AbhayBisht0801/Travel-agent",
             status=True,
@@ -376,21 +427,43 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             name="Rice Blast Disease Detection System",
             area="Computer Vision & Deep Learning",
             category="personal",
-            metrics="DenseNet121 + MLflow Tracking",
+            metrics="95% Test Accuracy • DenseNet121 + MLflow",
             order=2,
             major_tools=["TensorFlow", "Keras", "DenseNet121", "OpenCV", "Streamlit", "MLflow"],
             all_tools=["Python", "TensorFlow", "Keras", "DenseNet121", "OpenCV", "ImageDataGenerator", "Streamlit", "MLflow"],
             short_description=(
-                "Rice plant disease classification using transfer learning with DenseNet121 in TensorFlow/Keras, "
-                "OpenCV preprocessing, MLflow experiment tracking, and Streamlit real-time inference."
+                "Rice plant disease classification using transfer learning with DenseNet121 in TensorFlow/Keras "
+                "(95% test accuracy), OpenCV preprocessing, MLflow tracking, and Streamlit real-time inference."
             ),
             description=[
-                "Developed a rice plant disease classification system using transfer learning with DenseNet121 in TensorFlow and Keras.",
-                "Applied image preprocessing and augmentation using OpenCV and ImageDataGenerator to improve generalization.",
-                "Deployed via a Streamlit web application with MLflow integration for experiment tracking and real-time disease detection.",
+                "Developed a rice plant disease classification system using transfer learning with DenseNet121 in TensorFlow and Keras achieving 95% accuracy.",
+                "Applied image preprocessing and augmentation using OpenCV and ImageDataGenerator.",
+                "Deployed via a Streamlit web application with MLflow experiment tracking.",
             ],
+            contributors={"Dhanush Bhandary": "https://github.com/dhanush01bhandary"},
             github_link="https://github.com/Ankith15/Rice_leaf_disease",
             link="https://github.com/Ankith15/Rice_leaf_disease",
+            status=True,
+        ),
+        ProjectCreate(
+            name="RAPTOR: Hierarchical RAG & Textbook Knowledge Mining",
+            area="NLP & Advanced RAG",
+            category="personal",
+            metrics="GMM Clustering + BART Tree Index",
+            order=3,
+            major_tools=["Hugging Face (BART)", "SentenceTransformers", "GMM", "Milvus Vector DB", "PyTorch"],
+            all_tools=["Python", "PyTorch", "Transformers", "BART", "SentenceTransformers", "Scikit-learn", "Milvus Vector DB", "NLTK"],
+            short_description=(
+                "Implemented a RAPTOR hierarchical document indexing and retrieval pipeline clustering dense "
+                "text embeddings via Gaussian Mixture Models and summarizing with BART for Milvus indexing."
+            ),
+            description=[
+                "Built an ingestion pipeline extracting PDF textbooks and encoding sentences with all-MiniLM-L6-v2.",
+                "Applied Gaussian Mixture Models (GMM) to cluster embeddings and generated multi-level summaries with BART.",
+                "Indexed hierarchical summaries into Milvus Vector DB for multi-abstraction semantic retrieval.",
+            ],
+            github_link="https://github.com/Ankith15/ML_NLP_projects/tree/main/Textbook_Mining",
+            link="https://github.com/Ankith15/ML_NLP_projects/tree/main/Textbook_Mining",
             status=True,
         ),
     ]
@@ -400,10 +473,16 @@ def build_resume_seed_payload() -> Dict[str, Any]:
             company_name="kalpanatourist.com",
             area="backend",
             project_status="Live",
-            major_tools=["FastAPI", "Node.js", "PostgreSQL", "REST APIs"],
-            all_tools=["FastAPI", "Node.js", "PostgreSQL", "REST APIs"],
-            short_description="Production tourist booking & platform backend services.",
-            description=["Designed and deployed backend APIs for kalpanatourist.com."],
+            major_tools=["FastAPI", "MongoDB Atlas", "Cloudinary", "Cloudflare", "Python"],
+            all_tools=["FastAPI", "Python", "MongoDB Atlas", "Motor", "Cloudinary", "Cloudflare", "JWT", "Pytest"],
+            short_description=(
+                "Production-grade asynchronous travel and tourism backend using FastAPI, MongoDB Atlas, "
+                "Cloudinary media pipeline, JWT auth, and Cloudflare edge caching."
+            ),
+            description=[
+                "Engineered an asynchronous RESTful backend for Kalpana Tourist covering tour packages, hotels, and bookings.",
+                "Integrated Cloudinary media uploads, JWT admin auth, and Cloudflare SSL/TLS & caching for kalpanatourist.com.",
+            ],
             link="https://kalpanatourist.com",
             status=True,
         ),
@@ -455,7 +534,7 @@ def _dump(model) -> Dict[str, Any]:
 
 
 async def seed_database() -> Dict[str, int]:
-    """Connects to MongoDB and replaces portfolio collections with resume-synced data."""
+    """Connects to MongoDB and updates portfolio collections with resume-synced data."""
     await connect_to_mongo()
     try:
         db = require_database()

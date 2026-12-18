@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Menu, X } from 'lucide-react';
+import { Download, Menu, X, Activity } from 'lucide-react';
 
-export default function Navbar({ name = 'Ankith R Bhandary' }) {
+export default function Navbar({ name = 'Ankith R Bhandary', onOpenEvalDashboard }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -37,6 +37,24 @@ export default function Navbar({ name = 'Ankith R Bhandary' }) {
 
         {/* Action Button */}
         <div className="hidden md:flex items-center gap-3">
+          {onOpenEvalDashboard && (
+            <button
+              type="button"
+              onClick={onOpenEvalDashboard}
+              className="relative overflow-hidden inline-flex items-center gap-2 px-4 py-2 rounded-full text-emerald-100 border border-emerald-400/75 text-xs font-bold tracking-wide transition-transform hover:scale-105 cursor-pointer animate-eval-focus"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 animate-eval-sheen"
+              />
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-85" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 shadow-[0_0_8px_#4ADE80]" />
+              </span>
+              <Activity className="w-3.5 h-3.5 text-emerald-300 relative z-10" />
+              <span className="relative z-10">AI Eval</span>
+            </button>
+          )}
           <a
             href="/Ankith_R_Bhandary.docx"
             download
@@ -102,6 +120,27 @@ export default function Navbar({ name = 'Ankith R Bhandary' }) {
           >
             Contact
           </a>
+          {onOpenEvalDashboard && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenEvalDashboard();
+              }}
+              className="relative overflow-hidden inline-flex items-center justify-center gap-2 mt-1 px-5 py-3 rounded-full border border-emerald-400/75 text-emerald-100 text-sm font-bold cursor-pointer animate-eval-focus"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 animate-eval-sheen"
+              />
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-85" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400" />
+              </span>
+              <Activity className="w-4 h-4 text-emerald-300 relative z-10" />
+              <span className="relative z-10">LLM Eval Dashboard</span>
+            </button>
+          )}
           <a
             href="/Ankith_R_Bhandary.docx"
             download

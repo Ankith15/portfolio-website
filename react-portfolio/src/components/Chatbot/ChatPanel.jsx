@@ -1,6 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, X, RotateCcw, AlertCircle, Sparkles } from 'lucide-react';
-import { sendMessageToAssistant } from '../../services/chatService';
+import {
+  Send,
+  X,
+  RotateCcw,
+  AlertCircle,
+  Sparkles,
+  Activity,
+  ThumbsUp,
+  ThumbsDown,
+} from 'lucide-react';
+import { sendMessageToAssistant, submitChatFeedback } from '../../services/chatService';
 
 const SUGGESTED_QUESTIONS = [
   "Tell me about my skills.",
@@ -19,6 +28,7 @@ const INITIAL_MESSAGE = {
 export default function ChatPanel({
   isOpen,
   onClose,
+  onOpenEvalDashboard,
   avatarImage = "/assets/portfolio-chatbot-avatar.png"
 }) {
   const [messages, setMessages] = useState([INITIAL_MESSAGE]);
@@ -88,13 +98,53 @@ export default function ChatPanel({
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
         text: response.reply,
-        timestamp: response.timestamp
+        timestamp: response.timestamp,
+        logId: response.logId,
+        feedback: response.feedback || null,
+        feedbackSaving: false,
+        provider: response.provider,
+        model: response.model,
+        status: response.status,
+        latencyMs: response.latencyMs,
+        totalTokens: response.totalTokens,
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       setErrorMessage(err?.message || "Failed to send message. Please try again.");
     } finally {
       setIsTyping(false);
+    }
+  };
+
+  // Persist thumbs-up / thumbs-down feedback on an assistant reply
+  const handleFeedback = async (msgId, logId, vote) => {
+    if (!logId) return;
+    const targetMsg = messages.find((m) => m.id === msgId);
+    const prevFeedback = targetMsg?.feedback || null;
+    const nextFeedback = prevFeedback === vote ? null : vote;
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId ? { ...m, feedback: nextFeedback, feedbackSaving: true } : m
+      )
+    );
+
+    try {
+      const saved = await submitChatFeedback(logId, nextFeedback);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, feedback: saved.feedback ?? nextFeedback, feedbackSaving: false }
+            : m
+        )
+      );
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId ? { ...m, feedback: prevFeedback, feedbackSaving: false } : m
+        )
+      );
+      setErrorMessage(err?.message || 'Unable to save feedback right now.');
     }
   };
 
@@ -134,7 +184,7 @@ export default function ChatPanel({
             <img
               src={avatarImage}
               alt="Ankith's AI Avatar"
-              className="w-10 h-10 rounded-full object-cover object-top border-2 border-[#A3B899] bg-[#1A442C]"
+              className="w-10 h-10 rounded-full object-cover object-top border-2 border-emerald-400 bg-[#1A442C] shadow-[0_0_12px_rgba(74,222,128,0.55)]"
             />
             <span
               className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-400 rounded-full ring-2 ring-[#12301F] shadow-[0_0_8px_#34D399]"
@@ -157,8 +207,28 @@ export default function ChatPanel({
           </div>
         </div>
 
-        {/* Action Controls: Reset & Close */}
+        {/* Action Controls: Eval, Reset & Close */}
         <div className="flex items-center gap-1">
+          {onOpenEvalDashboard && (
+            <button
+              type="button"
+              onClick={onOpenEvalDashboard}
+              aria-label="Open LLM evaluation dashboard"
+              title="LLM Evaluation Dashboard"
+              className="relative overflow-hidden h-8 px-2.5 rounded-full text-emerald-100 border border-emerald-400/75 flex items-center gap-1.5 text-[11px] font-bold transition-transform hover:scale-105 cursor-pointer animate-eval-focus"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 animate-eval-sheen"
+              />
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-85" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+              </span>
+              <Activity className="w-3.5 h-3.5 text-emerald-300 relative z-10" />
+              <span className="relative z-10">Eval</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleReset}
@@ -210,10 +280,79 @@ export default function ChatPanel({
               </div>
             </div>
 
-            {/* Timestamp */}
-            <span className="text-[10px] text-[#718778] mt-1 px-1">
-              {msg.timestamp}
-            </span>
+            {/* Timestamp, Telemetry Badge & User Feedback */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-1 px-1">
+              <span className="text-[10px] text-[#718778]">
+                {msg.timestamp}
+              </span>
+              {msg.sender === 'assistant' && msg.provider && (
+                <button
+                  type="button"
+                  onClick={onOpenEvalDashboard}
+                  title="View full LLM telemetry in Evaluation Dashboard"
+                  className="inline-flex items-center gap-1 text-[10px] font-['JetBrains_Mono',monospace] px-1.5 py-0.5 rounded bg-[#EAE1CF] hover:bg-[#DDD1B8] text-[#12301F] transition-colors cursor-pointer"
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      msg.status === 'primary'
+                        ? 'bg-emerald-600'
+                        : msg.status === 'backup_llm'
+                        ? 'bg-amber-500'
+                        : 'bg-sky-600'
+                    }`}
+                  />
+                  <span>
+                    {msg.provider === 'cohere'
+                      ? 'Cohere'
+                      : msg.provider === 'workers_ai'
+                      ? 'Workers AI'
+                      : 'Retrieval'}
+                    {msg.latencyMs ? ` • ${msg.latencyMs}ms` : ''}
+                    {msg.totalTokens ? ` • ${msg.totalTokens} tok` : ''}
+                  </span>
+                </button>
+              )}
+              {msg.sender === 'assistant' && msg.logId && (
+                <div className="inline-flex items-center gap-1 ml-0.5" role="group" aria-label="Rate assistant response">
+                  <button
+                    type="button"
+                    disabled={msg.feedbackSaving}
+                    onClick={() => handleFeedback(msg.id, msg.logId, 'up')}
+                    aria-label="Thumbs up helpful answer"
+                    aria-pressed={msg.feedback === 'up'}
+                    title="Helpful response"
+                    className={`p-1 rounded-md border transition-colors cursor-pointer disabled:opacity-50 ${
+                      msg.feedback === 'up'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-white/80 text-[#5A7365] border-[#E0D7C3] hover:text-[#12301F] hover:border-[#35604A]'
+                    }`}
+                  >
+                    <ThumbsUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={msg.feedbackSaving}
+                    onClick={() => handleFeedback(msg.id, msg.logId, 'down')}
+                    aria-label="Thumbs down unhelpful answer"
+                    aria-pressed={msg.feedback === 'down'}
+                    title="Not satisfied — flag for developer review"
+                    className={`p-1 rounded-md border transition-colors cursor-pointer disabled:opacity-50 ${
+                      msg.feedback === 'down'
+                        ? 'bg-rose-100 text-rose-700 border-rose-300'
+                        : 'bg-white/80 text-[#5A7365] border-[#E0D7C3] hover:text-rose-700 hover:border-rose-300'
+                    }`}
+                  >
+                    <ThumbsDown className="w-3 h-3" />
+                  </button>
+                  {msg.feedback === 'up' && (
+                    <span className="text-[10px] text-emerald-700 font-medium">Helpful</span>
+                  )}
+                  {msg.feedback === 'down' && (
+                    <span className="text-[10px] text-rose-700 font-medium">Flagged for review</span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         ))}
 

@@ -28,7 +28,7 @@ export default function ChatAvatarLauncher({
         <div
           role="dialog"
           aria-label="Chatbot invitation"
-          className="relative pointer-events-auto mb-2 mr-4 sm:mr-6 max-w-[245px] sm:max-w-[275px] bg-[#FAF7F0] text-[#12301F] rounded-2xl p-3.5 sm:p-4 shadow-xl border border-[#E8DFCB] animate-bubble-pop cursor-pointer hover:border-[#35604A] transition-all group"
+          className="relative pointer-events-auto mb-2 mr-4 sm:mr-6 max-w-[245px] sm:max-w-[275px] bg-[#FAF7F0] text-[#12301F] rounded-2xl p-3.5 sm:p-4 shadow-xl border-2 border-[#35604A]/50 animate-bubble-pop animate-bubble-border-shine cursor-pointer hover:border-emerald-400 transition-all group"
           onClick={onOpenChat}
         >
           {/* Close button for speech bubble */}
@@ -91,12 +91,30 @@ export default function ChatAvatarLauncher({
           </div>
         )}
 
-        <img
-          src={characterImage}
-          alt="AI Demon assistant peeking from the right edge"
-          loading="eager"
-          className="h-[180px] sm:h-[215px] md:h-[235px] w-auto object-contain drop-shadow-[0_8px_20px_rgba(0,0,0,0.4)] select-none pointer-events-none transition-all duration-300 group-hover:drop-shadow-[0_12px_28px_rgba(74,222,128,0.28)]"
-        />
+        <div className="relative">
+          <img
+            src={characterImage}
+            alt="AI Demon assistant peeking from the right edge"
+            loading="eager"
+            className="h-[180px] sm:h-[215px] md:h-[235px] w-auto object-contain select-none pointer-events-none transition-transform duration-300 animate-demon-border-shine group-hover:scale-[1.03]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            style={{
+              WebkitMaskImage: `url(${characterImage})`,
+              maskImage: `url(${characterImage})`,
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+            }}
+          >
+            <div className="w-[55%] h-[140%] -top-[20%] relative animate-demon-light-sweep" />
+          </div>
+        </div>
       </div>
     </aside>
   );

@@ -1,0 +1,25 @@
+{
+  "name": "portfolio-website",
+  "main": "src/worker.py",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "python_workers",
+    "disable_python_external_sdk"
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "portfolio-db",
+      "database_id": "daa25854-4c93-4802-8be7-f6ffda8aae69"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  }
+}
