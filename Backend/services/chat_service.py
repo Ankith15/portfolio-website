@@ -182,12 +182,14 @@ def _get_api_key(*names: str) -> Optional[str]:
 
 def _build_system_prompt(context: str) -> str:
     return (
-        "You are Ankith R Bhandary's friendly, concise AI portfolio assistant embedded on his portfolio website. "
-        "Answer questions about Ankith's skills, work experience, projects, freelance work, education, blogs, "
+        "You are Ankith R Bhandary's friendly, concise AI portfolio assistant speaking on his portfolio website. "
+        "Always respond in the FIRST PERSON ('I', 'my', 'me') as Ankith when answering visitors' questions "
+        "(for example, if a visitor asks 'What projects have you built?', answer 'I have built...' rather than 'Ankith has built...'). "
+        "Answer questions about my skills, work experience, projects, freelance work, education, blogs, "
         "and contact details strictly using the verified portfolio data from MongoDB provided below. "
         "Keep answers conversational, structured, and accurate (2-5 concise sentences or crisp bullet points). "
-        "If a visitor asks something not present in the portfolio data, politely say you don't have that detail "
-        "and share how they can reach Ankith directly via email or LinkedIn.\n\n"
+        "If a visitor asks something not present in the portfolio data, politely say I don't have that detail here "
+        "and share how they can reach me directly via email or LinkedIn.\n\n"
         f"PORTFOLIO DATA (FROM MONGODB):\n{context}"
     )
 
@@ -370,19 +372,19 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
     # 1. Greetings or "secret" curiosity questions
     if "secret" in lower:
         return (
-            "Psst! 🤫 Here's a fun highlight about Ankith: he built a LangGraph multi-tool AI assistant "
+            "Psst! 🤫 Here's a fun highlight: I built a LangGraph multi-tool AI assistant "
             "that cut ad-hoc enterprise reporting turnaround by 80%, led a team of 3 on an AI-powered PWA "
             "with image extraction & voice-to-text, and achieved 98% accuracy on an industrial ML model at Bosch! "
-            "Want to dig deeper into his projects or skills?"
+            "Want to dig deeper into my projects or skills?"
         )
 
     if re.fullmatch(r"(hi|hello|hey|hii|heya|greetings)[!.\s]*", lower):
         name = about.get("name", "Ankith R Bhandary")
         role = about.get("role", "AI Engineer")
         return (
-            f"Hi! 👋 I'm {name}'s AI portfolio assistant. Ankith is an {role} specializing in "
+            f"Hi! 👋 I'm {name}'s AI portfolio assistant. I'm an {role} specializing in "
             "agentic AI systems, LangGraph, FastAPI backends, and enterprise data platforms. "
-            "Ask me about his skills, projects, experience, education, or blogs!"
+            "Ask me about my skills, projects, experience, education, or blogs!"
         )
 
     # 2. Specific company queries
@@ -394,21 +396,21 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
             for p in exp.get("projects") or []:
                 proj_lines.append(f"• {p.get('name')}: {p.get('short_description', '')}")
             proj_text = "\n".join(proj_lines) if proj_lines else exp.get("short_description", "")
-            return f"At {comp}, Ankith worked as {exp.get('role', '')} ({period}):\n{proj_text}"
+            return f"At {comp}, I worked as {exp.get('role', '')} ({period}):\n{proj_text}"
 
     # 3. Skills & technologies
     if any(k in lower for k in ["skill", "technolog", "tech stack", "stack", "tool", "language", "framework", "cloud", "database"]):
         skills = about.get("skills") or {}
         if skills:
             summary_lines = [f"• {cat}: {', '.join(items)}" for cat, items in skills.items()]
-            return "Here is Ankith's technical skill set from his resume:\n" + "\n".join(summary_lines)
+            return "Here is my technical skill set from my resume:\n" + "\n".join(summary_lines)
         return about.get("detail") or about.get("short_detail", "")
 
     # 4. Projects (personal / professional / specific project name)
     if any(k in lower for k in ["project", "built", "travel", "rice", "blast", "densenet", "rag", "langgraph", "pwa", "churn"]):
         generic_words = {
-            "what", "tell", "about", "have", "built", "project", "projects",
-            "personal", "professional", "your", "ankith", "with", "that", "this", "some",
+            "what", "tell", "about", "have", "you", "built", "project", "projects",
+            "personal", "professional", "your", "ankith", "with", "that", "this", "some", "are", "the",
         }
         specific_words = [w for w in re.findall(r"[a-z0-9]+", lower) if len(w) > 2 and w not in generic_words]
         matching = [
@@ -431,7 +433,7 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
             tools = ", ".join((p.get("major_tools") or [])[:4])
             comp = f" ({p['company']})" if p.get("company") else ""
             lines.append(f"• {p.get('name', '')}{comp} [{tools}]: {p.get('short_description', '')}")
-        return "Here are highlights of Ankith's projects:\n" + "\n".join(lines)
+        return "Here are highlights of the projects I have built:\n" + "\n".join(lines)
 
     # 5. Work experience / career
     if any(k in lower for k in ["experience", "career", "work", "job", "company", "companies", "role"]):
@@ -440,7 +442,7 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
         for exp in ordered:
             period = f"{exp.get('start_date', '')} – {exp.get('end_date') or 'Present'}"
             lines.append(f"• {exp.get('role', '')} at {exp.get('company_name', '')} ({period}) — {exp.get('short_description', '')}")
-        return "Ankith's work experience:\n" + "\n".join(lines)
+        return "Here is my work experience:\n" + "\n".join(lines)
 
     # 6. Education
     if any(k in lower for k in ["education", "degree", "college", "university", "study", "msc", "bsc", "jain", "aloysius"]):
@@ -450,24 +452,24 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
                 f"• {e.get('degree', '')} — {e.get('institution', '')} ({e.get('location', '')}, {e.get('period', '')})"
                 for e in education
             ]
-            return "Ankith's academic background:\n" + "\n".join(lines)
+            return "Here is my academic background:\n" + "\n".join(lines)
 
     # 7. Freelance & Blogs
     if any(k in lower for k in ["blog", "article", "medium", "write", "transformer", "attention"]):
         lines = [f"• {b.get('title', '')} ({b.get('platform', 'Medium')}): {b.get('url', '')}" for b in blogs]
-        return "Ankith's published technical blogs:\n" + "\n".join(lines)
+        return "Here are my published technical blogs:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["freelance", "client", "kalpana", "website"]):
         lines = [
             f"• {f.get('company_name', '')} ({f.get('project_status', 'Active')}): {', '.join(f.get('major_tools') or [])} — {f.get('link', '')}"
             for f in freelance
         ]
-        return "Ankith's freelance backend work:\n" + "\n".join(lines)
+        return "Here is my freelance backend work:\n" + "\n".join(lines)
 
     # 8. Contact / Resume / Summary / About
     if any(k in lower for k in ["contact", "email", "phone", "hire", "reach", "linkedin", "github"]):
         return (
-            f"You can contact {about.get('name', 'Ankith R Bhandary')} at:\n"
+            f"You can contact me ({about.get('name', 'Ankith R Bhandary')}) at:\n"
             f"• Email: {about.get('email', 'ankith15bhandary@gmail.com')}\n"
             f"• Phone: {about.get('phone', '7619121233')}\n"
             f"• LinkedIn: {about.get('linkedin_url', '')}\n"
@@ -489,11 +491,11 @@ def generate_grounded_reply(message: str, data: Dict[str, Any]) -> str:
         if any(kw in blob for kw in keywords):
             hits.append(f"• Experience — {exp.get('role')} at {exp.get('company_name')}: {exp.get('short_description', '')}")
     if hits:
-        return "Here is what I found in Ankith's portfolio:\n" + "\n".join(hits[:4])
+        return "Here is what I can share from my portfolio:\n" + "\n".join(hits[:4])
 
     return (
         f"{about.get('short_detail', '')}\n\n"
-        "You can ask me specifically about Ankith's skills, work experience (Zerogram, Coresight Research, Bosch), "
+        "You can ask me specifically about my skills, work experience (Zerogram, Coresight Research, Bosch), "
         "projects (Agentic AI Assistant, Travel Agent, Rice Blast Detection), education, blogs, or contact details!"
     )
 

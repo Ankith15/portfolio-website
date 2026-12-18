@@ -13,16 +13,16 @@ import { sendMessageToAssistant, submitChatFeedback } from '../../services/chatS
 import FormattedMessage from './FormattedMessage';
 
 const SUGGESTED_QUESTIONS = [
-  "Tell me about my skills.",
-  "What projects have I built?",
-  "Tell me about my experience.",
-  "What technologies do I use?"
+  "Tell me about your skills.",
+  "What projects have you built?",
+  "Tell me about your experience.",
+  "What technologies do you use?"
 ];
 
 const INITIAL_MESSAGE = {
   id: 'init-1',
   sender: 'assistant',
-  text: "Hi! 👋 I'm your AI assistant. Feel free to ask me about my skills, projects, experience, or anything else you'd like to know!",
+  text: "Hi! 👋 I'm Ankith's AI assistant. Feel free to ask me about my skills, projects, experience, or anything else you'd like to know!",
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 };
 

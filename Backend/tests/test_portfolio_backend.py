@@ -72,20 +72,23 @@ def test_api_endpoints_and_chat_with_seeded_data():
         assert len(client.get("/api/freelance").json()) == 2
         assert len(client.get("/api/blogs").json()) == 2
 
-        chat_skills = client.post("/api/chat", json={"message": "Tell me about my skills.", "history": []})
+        chat_skills = client.post("/api/chat", json={"message": "Tell me about your skills.", "history": []})
         assert chat_skills.status_code == 200
         data_skills = chat_skills.json()
         assert data_skills["data_source"] == "mongodb"
+        assert "my technical skill set" in data_skills["reply"]
         assert "LangGraph" in data_skills["reply"]
         assert "FastAPI" in data_skills["reply"]
 
-        chat_exp = client.post("/api/chat", json={"message": "Tell me about my experience at Zerogram.", "history": []})
+        chat_exp = client.post("/api/chat", json={"message": "Tell me about your experience at Zerogram.", "history": []})
         assert chat_exp.status_code == 200
+        assert "I worked" in chat_exp.json()["reply"]
         assert "Zerogram" in chat_exp.json()["reply"]
         assert "Agentic AI Assistant" in chat_exp.json()["reply"]
 
-        chat_proj = client.post("/api/chat", json={"message": "What personal projects have I built?", "history": []})
+        chat_proj = client.post("/api/chat", json={"message": "What personal projects have you built?", "history": []})
         assert chat_proj.status_code == 200
+        assert "I have built" in chat_proj.json()["reply"]
         assert "Travel Agent" in chat_proj.json()["reply"]
         assert "Rice Blast" in chat_proj.json()["reply"]
 
@@ -106,7 +109,7 @@ def test_lifespan_and_endpoints_when_database_disconnected():
         assert "MongoDB is currently unavailable" in about_res.json()["detail"]
 
         # Chat endpoint gracefully falls back to parsed resume data when MongoDB is disconnected
-        chat_res = client.post("/api/chat", json={"message": "Tell me about my skills.", "history": []})
+        chat_res = client.post("/api/chat", json={"message": "Tell me about your skills.", "history": []})
         assert chat_res.status_code == 200
         chat_json = chat_res.json()
         assert chat_json["data_source"] == "resume_fallback"
@@ -191,7 +194,7 @@ def test_llm_eval_and_cohere_telemetry():
     }
 
     cohere_mock = AsyncMock(
-        return_value=("Ankith specializes in Generative AI, LangGraph, and FastAPI.", 310, 18, "command-a-03-2025")
+        return_value=("I specialize in Generative AI, LangGraph, and FastAPI.", 310, 18, "command-a-03-2025")
     )
 
     with (
@@ -204,7 +207,7 @@ def test_llm_eval_and_cohere_telemetry():
         patch("services.chat_service._try_cohere", new=cohere_mock),
     ):
         client = TestClient(app)
-        chat_res = client.post("/api/chat", json={"message": "What skills does Ankith have?", "history": []})
+        chat_res = client.post("/api/chat", json={"message": "What skills do you have?", "history": []})
         assert chat_res.status_code == 200
         chat_json = chat_res.json()
         log_id = chat_json["log_id"]
@@ -219,8 +222,8 @@ def test_llm_eval_and_cohere_telemetry():
         assert chat_json["latency_ms"] >= 1
         assert cohere_mock.await_count == 1
 
-        # Repeat normalized query ("what skills does ankith have") -> must hit cache with 0 billed tokens
-        cached_res = client.post("/api/chat", json={"message": "  what skills does ankith have  ", "history": []})
+        # Repeat normalized query ("what skills do you have") -> must hit cache with 0 billed tokens
+        cached_res = client.post("/api/chat", json={"message": "  what skills do you have  ", "history": []})
         assert cached_res.status_code == 200
         cached_json = cached_res.json()
         cached_log_id = cached_json["log_id"]
@@ -267,7 +270,7 @@ def test_llm_eval_and_cohere_telemetry():
         assert resolved_entry["resolution_status"] == "resolved"
 
         # Next ask after eviction runs Cohere again
-        refresh_res = client.post("/api/chat", json={"message": "What skills does Ankith have?", "history": []})
+        refresh_res = client.post("/api/chat", json={"message": "What skills do you have?", "history": []})
         assert refresh_res.status_code == 200
         assert refresh_res.json()["cache_hit"] is False
         assert cohere_mock.await_count == 2

@@ -286,17 +286,17 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
 
     if "secret" in lower:
         return (
-            "Psst! 🤫 Here's a fun highlight about Ankith: he built a LangGraph multi-tool AI assistant "
+            "Psst! 🤫 Here's a fun highlight: I built a LangGraph multi-tool AI assistant "
             "that cut ad-hoc enterprise reporting turnaround by 80%, led a team of 3 on an AI-powered PWA "
             "with image extraction & voice-to-text, and achieved 98% accuracy on an industrial ML model at Bosch! "
-            "Want to explore his projects or skills?"
+            "Want to explore my projects or skills?"
         )
 
     if re.fullmatch(r"(hi|hello|hey|hii|heya|greetings)[!.\s]*", lower):
         return (
             f"Hi! 👋 I'm {about.get('name', 'Ankith R Bhandary')}'s AI portfolio assistant. "
-            f"Ankith is an {about.get('role', 'AI Engineer')} specializing in agentic AI systems, "
-            "LangGraph, FastAPI backends, and enterprise data platforms. Ask me about his skills, "
+            f"I'm an {about.get('role', 'AI Engineer')} specializing in agentic AI systems, "
+            "LangGraph, FastAPI backends, and enterprise data platforms. Ask me about my skills, "
             "projects, experience, education, or blogs!"
         )
 
@@ -309,19 +309,19 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
                 for p in (exp.get("projects") or [])
             ]
             body = "\n".join(proj_lines) if proj_lines else exp.get("short_description", "")
-            return f"At {comp}, Ankith worked as {exp.get('role', '')} ({period}):\n{body}"
+            return f"At {comp}, I worked as {exp.get('role', '')} ({period}):\n{body}"
 
     if any(k in lower for k in ["skill", "technolog", "tech stack", "stack", "tool", "language", "framework", "cloud", "database"]):
         skills = about.get("skills") or {}
         if skills:
             lines = [f"• {cat}: {', '.join(items)}" for cat, items in skills.items()]
-            return "Here is Ankith's technical skill set:\n" + "\n".join(lines)
+            return "Here is my technical skill set:\n" + "\n".join(lines)
         return about.get("detail") or about.get("short_detail", "")
 
     if any(k in lower for k in ["project", "built", "travel", "rice", "blast", "densenet", "rag", "langgraph", "pwa", "churn", "raptor"]):
         generic = {
-            "what", "tell", "about", "have", "built", "project", "projects",
-            "personal", "professional", "your", "ankith", "with", "that", "this", "some",
+            "what", "tell", "about", "have", "you", "built", "project", "projects",
+            "personal", "professional", "your", "ankith", "with", "that", "this", "some", "are", "the",
         }
         words = [w for w in re.findall(r"[a-z0-9]+", lower) if len(w) > 2 and w not in generic]
         matching = [
@@ -345,7 +345,7 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
             f"[{', '.join((p.get('major_tools') or [])[:4])}]: {p.get('short_description', '')}"
             for p in selected
         ]
-        return "Here are highlights of Ankith's projects:\n" + "\n".join(lines)
+        return "Here are highlights of the projects I have built:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["experience", "career", "work", "job", "company", "companies", "role"]):
         ordered = sorted(experiences, key=lambda x: x.get("order") or 99, reverse=True)
@@ -354,7 +354,7 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
             f"({e.get('start_date', '')} – {e.get('end_date') or 'Present'}) — {e.get('short_description', '')}"
             for e in ordered
         ]
-        return "Ankith's work experience:\n" + "\n".join(lines)
+        return "Here is my work experience:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["education", "degree", "college", "university", "study", "msc", "bsc", "jain", "aloysius"]):
         edu = about.get("education") or []
@@ -362,11 +362,11 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
             f"• {e.get('degree', '')} — {e.get('institution', '')} ({e.get('location', '')}, {e.get('period', '')})"
             for e in edu
         ]
-        return "Ankith's academic background:\n" + "\n".join(lines)
+        return "Here is my academic background:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["blog", "article", "medium", "write", "transformer", "attention"]):
         lines = [f"• {b.get('title', '')} ({b.get('platform', 'Medium')}): {b.get('url', '')}" for b in blogs]
-        return "Ankith's published technical blogs:\n" + "\n".join(lines)
+        return "Here are my published technical blogs:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["freelance", "client", "kalpana", "website"]):
         lines = [
@@ -374,11 +374,11 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
             f"{', '.join(f.get('major_tools') or [])} — {f.get('link', '')}"
             for f in freelance
         ]
-        return "Ankith's freelance backend work:\n" + "\n".join(lines)
+        return "Here is my freelance backend work:\n" + "\n".join(lines)
 
     if any(k in lower for k in ["contact", "email", "phone", "hire", "reach", "linkedin", "github"]):
         return (
-            f"You can contact {about.get('name', 'Ankith R Bhandary')} at:\n"
+            f"You can contact me ({about.get('name', 'Ankith R Bhandary')}) at:\n"
             f"• Email: {about.get('email', 'ankith15bhandary@gmail.com')}\n"
             f"• Phone: {about.get('phone', '7619121233')}\n"
             f"• LinkedIn: {about.get('linkedin_url', '')}\n"
@@ -387,7 +387,7 @@ def _grounded_fallback_reply(message: str, data: Dict[str, Any]) -> str:
 
     return (
         f"{about.get('short_detail', '')}\n\n"
-        "You can ask me about Ankith's skills, work experience (Zerogram, Prodigal AI, Coresight Research, Bosch), "
+        "You can ask me about my skills, work experience (Zerogram, Prodigal AI, Coresight Research, Bosch), "
         "projects, education, blogs, or contact details!"
     )
 
@@ -765,11 +765,13 @@ class Default(WorkerEntrypoint):
 
                     context = _format_context(data)
                     system_prompt = (
-                        "You are Ankith R Bhandary's friendly, concise AI portfolio assistant embedded on his portfolio website. "
-                        "Answer strictly using the verified portfolio data below from his Cloudflare D1 database. "
+                        "You are Ankith R Bhandary's friendly, concise AI portfolio assistant speaking on his portfolio website. "
+                        "Always respond in the FIRST PERSON ('I', 'my', 'me') as Ankith when answering visitors' questions "
+                        "(for example, if a visitor asks 'What projects have you built?', answer 'I have built...' rather than 'Ankith has built...'). "
+                        "Answer strictly using the verified portfolio data below from the Cloudflare D1 database. "
                         "Keep answers warm, clear, and concise (2-5 sentences or crisp bullet points). "
-                        "If a visitor asks for a 'secret', share an impressive real highlight from his experience or projects. "
-                        "If asked about something not in the portfolio data, politely note that and share his email/LinkedIn.\n\n"
+                        "If a visitor asks for a 'secret', share an impressive real highlight from my experience or projects. "
+                        "If asked about something not in the portfolio data, politely note I don't have that detail here and share my email/LinkedIn.\n\n"
                         f"PORTFOLIO DATA:\n{context}"
                     )
                     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
