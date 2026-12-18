@@ -10,6 +10,7 @@ import {
   ThumbsDown,
 } from 'lucide-react';
 import { sendMessageToAssistant, submitChatFeedback } from '../../services/chatService';
+import FormattedMessage from './FormattedMessage';
 
 const SUGGESTED_QUESTIONS = [
   "Tell me about my skills.",
@@ -270,13 +271,17 @@ export default function ChatPanel({
 
               {/* Message bubble */}
               <div
-                className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-line break-words ${
+                className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
                   msg.sender === 'user'
-                    ? 'bg-[#12301F] text-white rounded-br-xs shadow-sm'
+                    ? 'bg-[#12301F] text-white rounded-br-xs shadow-sm whitespace-pre-line'
                     : 'bg-white text-[#12301F] border border-[#E8DFCB] rounded-bl-xs shadow-sm'
                 }`}
               >
-                {msg.text}
+                {msg.sender === 'assistant' ? (
+                  <FormattedMessage text={msg.text} />
+                ) : (
+                  msg.text
+                )}
               </div>
             </div>
 

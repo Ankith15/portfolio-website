@@ -17,6 +17,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { fetchLlmEvalData, resolveLlmLog } from '../services/portfolioApi';
+import FormattedMessage from './Chatbot/FormattedMessage';
 
 const PROVIDER_META = {
   cohere: {
@@ -669,9 +670,11 @@ export default function LlmEvalDashboard({ isOpen, onClose }) {
                     </div>
 
                     {isExpanded && log.reply_preview && (
-                      <div className="mt-2.5 p-3 rounded-lg bg-[#0D2417] border border-white/10 text-xs text-[#F2EBDC]/90 whitespace-pre-line leading-relaxed">
-                        {log.reply_preview}
-                        {log.reply_preview.length >= 395 ? '...' : ''}
+                      <div className="mt-2.5 p-3 rounded-lg bg-[#0D2417] border border-white/10 text-xs text-[#F2EBDC]/90 leading-relaxed">
+                        <FormattedMessage
+                          text={`${log.reply_preview}${log.reply_preview.length >= 395 ? '...' : ''}`}
+                          dark
+                        />
                       </div>
                     )}
                   </div>
